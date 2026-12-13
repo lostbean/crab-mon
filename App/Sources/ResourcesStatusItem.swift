@@ -63,6 +63,13 @@ final class ResourcesStatusItem: NSObject, NSMenuDelegate {
     button.setAccessibilityLabel(title)
   }
 
+  /// Takes the item out of the menu bar and stops sampling.
+  func remove() {
+    timer?.invalidate()
+    timer = nil
+    NSStatusBar.system.removeStatusItem(item)
+  }
+
   func menuWillOpen(_ menu: NSMenu) {
     menuOpen = true
     sample()

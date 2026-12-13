@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
   @Published private(set) var sessions = SessionMap()
   @Published private(set) var log = SourceLog()
   @Published private(set) var offline = false
+  /// The default state file's account over time, for Diagnostics; last 20 changes.
+  private(set) var defaultAccountHistory: [(Date, AccountID?)] = []
 
   private(set) var file = SettingsFile()
   /// Set when the settings file exists but cannot be used; crab-mon then writes nothing to it.
@@ -274,6 +276,13 @@ final class AppModel: ObservableObject {
   }
 
   private func apply(_ result: [AccountWatcher.ProfileStatus]) {
+    if let defaultProfile = profiles.first(where: { $0.code?.isDefault == true }),
+      let status = result.first(where: { $0.profileID == defaultProfile.id }),
+      defaultAccountHistory.last.map({ $0.1 != status.codeAccount }) ?? true
+    {
+      defaultAccountHistory.append((Date(), status.codeAccount))
+      if defaultAccountHistory.count > 20 { defaultAccountHistory.removeFirst() }
+    }
     let next = Dictionary(uniqueKeysWithValues: result.map { ($0.profileID, $0) })
     guard next != statuses else { return }
     statuses = next

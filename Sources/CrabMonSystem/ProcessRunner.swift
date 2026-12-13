@@ -19,6 +19,12 @@ public enum ProcessRunner {
     public let elapsed: TimeInterval
   }
 
+  private static let liveLock = NSLock()
+  nonisolated(unsafe) private static var live: Set<pid_t> = []
+
+  /// Children spawned and not yet reaped, for Diagnostics; empty between runs (zero leaked children).
+  public static var liveChildren: [pid_t] { liveLock.withLock { live.sorted() } }
+
   public static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) -> Result {
     let start = Date()
     var outPipe: [Int32] = [0, 0]
@@ -58,6 +64,9 @@ public enum ProcessRunner {
       return Result(outcome: .spawnFailed(spawnError), stdout: Data(), stderr: Data(), elapsed: 0)
     }
 
+    liveLock.withLock { _ = live.insert(pid) }
+    defer { liveLock.withLock { _ = live.remove(pid) } }
+
     let stdoutBox = DataBox()
     let stderrBox = DataBox()
     let readers = DispatchGroup()
@@ -71,14 +80,15 @@ public enum ProcessRunner {
 
     var status: Int32 = 0
     var outcome: Outcome?
-    let deadline = start.addingTimeInterval(timeout)
+    // The uptime clock: a wall-clock change can't stretch or cut the deadline.
+    let deadline = ProcessInfo.processInfo.systemUptime + timeout
     while outcome == nil {
       let waited = waitpid(pid, &status, WNOHANG)
       if waited == pid {
         outcome = decode(status)
       } else if waited < 0 && errno != EINTR {
         outcome = .spawnFailed(errno)
-      } else if Date() >= deadline {
+      } else if ProcessInfo.processInfo.systemUptime >= deadline {
         killpg(pid, SIGKILL)
         _ = waitpid(pid, &status, 0)
         outcome = .timedOut

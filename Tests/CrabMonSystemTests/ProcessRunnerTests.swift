@@ -35,3 +35,20 @@ import Testing
     }
   }
 }
+
+@Suite struct NoLeakedChildrenTests {
+  /// Other suites run processes in parallel, so this checks its own pids, not the shared count.
+  @Test func aTimedOutRunLeavesNoChildOrGrandchild() throws {
+    let file = NSTemporaryDirectory() + "crab-mon-grandchild-" + UUID().uuidString
+    _ = ProcessRunner.run(
+      "/bin/sh", ["-c", "sleep 30 & echo $! > \(file); echo $$ >> \(file); sleep 30"], timeout: 0.5)
+    let pids = try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n").compactMap {
+      Int32($0)
+    }
+    #expect(pids.count == 2)
+    for pid in pids {
+      #expect(kill(pid, 0) != 0, "pid \(pid) still alive")
+      #expect(!ProcessRunner.liveChildren.contains(pid))
+    }
+  }
+}
