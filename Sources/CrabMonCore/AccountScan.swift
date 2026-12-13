@@ -1,21 +1,19 @@
 import Foundation
 
 /// Pulls one account ID out of a Claude file without parsing the rest (brief §4, Readers keep
-/// only their named fields). Files can be megabytes and hold tokens; only the named value is kept.
+/// only their named fields). Files can be megabytes, are rewritten every few seconds, and hold
+/// tokens; the scan searches with `Data.range(of:)` and keeps only the named value.
 public enum AccountScan {
   /// A Code state file (`.claude.json`): `oauthAccount.accountUuid`.
   public static func codeAccount(_ data: Data) -> AccountObservation {
-    let bytes = [UInt8](data)
-    guard looksLikeJSONObject(bytes) else { return .unreadable }
-    guard let objectStart = valueStart(after: Array(#""oauthAccount""#.utf8), in: bytes, from: 0) else {
-      return .signedOut
-    }
-    guard bytes[objectStart] == UInt8(ascii: "{") else { return .signedOut }
+    guard looksLikeJSONObject(data) else { return .unreadable }
+    guard let objectStart = valueStart(after: #""oauthAccount""#, in: data, within: data.indices),
+      data[objectStart] == UInt8(ascii: "{")
+    else { return .signedOut }
     // The account object is small; stop looking well before the rest of the file.
-    let window = min(bytes.count, objectStart + 8192)
-    let end = matchingBrace(bytes, from: objectStart, limit: window) ?? window
-    guard let id = stringValue(of: Array(#""accountUuid""#.utf8), in: bytes, from: objectStart, to: end)
-    else {
+    let limit = min(data.endIndex, objectStart + 8192)
+    let end = matchingBrace(data, from: objectStart, limit: limit) ?? limit
+    guard let id = stringValue(of: #""accountUuid""#, in: data, within: objectStart..<end) else {
       return .signedOut
     }
     return .account(AccountID(id))
@@ -23,71 +21,62 @@ public enum AccountScan {
 
   /// A Desktop `config.json`: top-level `lastKnownAccountUuid`.
   public static func desktopAccount(_ data: Data) -> AccountObservation {
-    let bytes = [UInt8](data)
-    guard looksLikeJSONObject(bytes) else { return .unreadable }
-    guard
-      let id = stringValue(of: Array(#""lastKnownAccountUuid""#.utf8), in: bytes, from: 0, to: bytes.count)
-    else { return .signedOut }
+    guard looksLikeJSONObject(data) else { return .unreadable }
+    guard let id = stringValue(of: #""lastKnownAccountUuid""#, in: data, within: data.indices) else {
+      return .signedOut
+    }
     return .account(AccountID(id))
   }
 
-  static func looksLikeJSONObject(_ bytes: [UInt8]) -> Bool {
-    guard let first = bytes.first(where: { !isSpace($0) }), let last = bytes.last(where: { !isSpace($0) })
-    else {
-      return false
-    }
+  static func looksLikeJSONObject(_ data: Data) -> Bool {
+    guard let first = data.firstIndex(where: { !isSpace($0) }),
+      let last = data.lastIndex(where: { !isSpace($0) })
+    else { return false }
     // A file caught mid-write is usually truncated: the closing brace is missing.
-    return first == UInt8(ascii: "{") && last == UInt8(ascii: "}")
+    return data[first] == UInt8(ascii: "{") && data[last] == UInt8(ascii: "}")
   }
 
   static func isSpace(_ byte: UInt8) -> Bool { byte == 0x20 || byte == 0x0A || byte == 0x0D || byte == 0x09 }
 
   /// The index of the first non-space byte after `"key"` and its colon.
-  static func valueStart(after key: [UInt8], in bytes: [UInt8], from start: Int) -> Int? {
-    var index = start
-    while let found = find(key, in: bytes, from: index, to: bytes.count) {
-      var cursor = found + key.count
-      while cursor < bytes.count, isSpace(bytes[cursor]) { cursor += 1 }
-      if cursor < bytes.count, bytes[cursor] == UInt8(ascii: ":") {
+  static func valueStart(after key: String, in data: Data, within range: Range<Data.Index>) -> Int? {
+    let needle = Data(key.utf8)
+    var searchFrom = range.lowerBound
+    while searchFrom < range.upperBound,
+      let found = data.range(of: needle, in: searchFrom..<range.upperBound)
+    {
+      var cursor = found.upperBound
+      while cursor < range.upperBound, isSpace(data[cursor]) { cursor += 1 }
+      if cursor < range.upperBound, data[cursor] == UInt8(ascii: ":") {
         cursor += 1
-        while cursor < bytes.count, isSpace(bytes[cursor]) { cursor += 1 }
-        return cursor < bytes.count ? cursor : nil
+        while cursor < range.upperBound, isSpace(data[cursor]) { cursor += 1 }
+        return cursor < range.upperBound ? cursor : nil
       }
-      index = found + 1
+      searchFrom = found.lowerBound + 1
     }
     return nil
   }
 
-  static func stringValue(of key: [UInt8], in bytes: [UInt8], from start: Int, to end: Int) -> String? {
-    let slice = Array(bytes[start..<end])
-    guard let value = valueStart(after: key, in: slice, from: 0), slice[value] == UInt8(ascii: "\"") else {
+  static func stringValue(of key: String, in data: Data, within range: Range<Data.Index>) -> String? {
+    guard let value = valueStart(after: key, in: data, within: range), data[value] == UInt8(ascii: "\"")
+    else {
       return nil
     }
     var cursor = value + 1
-    while cursor < slice.count, slice[cursor] != UInt8(ascii: "\"") {
-      if slice[cursor] == UInt8(ascii: "\\") { return nil }  // IDs never need escapes
+    while cursor < range.upperBound, data[cursor] != UInt8(ascii: "\"") {
+      if data[cursor] == UInt8(ascii: "\\") { return nil }  // IDs never need escapes
       cursor += 1
     }
-    guard cursor < slice.count, cursor > value + 1 else { return nil }
-    return String(decoding: slice[(value + 1)..<cursor], as: UTF8.self)
+    guard cursor < range.upperBound, cursor > value + 1 else { return nil }
+    return String(decoding: data[(value + 1)..<cursor], as: UTF8.self)
   }
 
-  static func find(_ needle: [UInt8], in bytes: [UInt8], from start: Int, to end: Int) -> Int? {
-    guard !needle.isEmpty, end - start >= needle.count else { return nil }
-    var index = start
-    while index <= end - needle.count {
-      if bytes[index] == needle[0], Array(bytes[index..<(index + needle.count)]) == needle { return index }
-      index += 1
-    }
-    return nil
-  }
-
-  static func matchingBrace(_ bytes: [UInt8], from start: Int, limit: Int) -> Int? {
+  static func matchingBrace(_ data: Data, from start: Int, limit: Int) -> Int? {
     var depth = 0
     var inString = false
     var index = start
     while index < limit {
-      let byte = bytes[index]
+      let byte = data[index]
       if inString {
         if byte == UInt8(ascii: "\\") {
           index += 1

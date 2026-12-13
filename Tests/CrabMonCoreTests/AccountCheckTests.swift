@@ -95,3 +95,17 @@ import Testing
     #expect(first.key != changed.key)
   }
 }
+
+@Suite struct AccountScanSpeedTests {
+  @Test func scansAHalfMegabyteStateFileQuickly() {
+    var json = #"{"projects":{"#
+    for i in 0..<4000 {
+      json += #""/p/\#(i)":{"allowedTools":[],"history":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},"#
+    }
+    json += #""/end":{}},"oauthAccount":{"accountUuid":"late"}}"#
+    let data = Data(json.utf8)
+    let start = Date()
+    for _ in 0..<10 { #expect(AccountScan.codeAccount(data) == .account(AccountID("late"))) }
+    #expect(Date().timeIntervalSince(start) / 10 < 0.01)
+  }
+}
