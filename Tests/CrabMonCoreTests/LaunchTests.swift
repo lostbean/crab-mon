@@ -71,10 +71,10 @@ import Testing
 
 @Suite struct HotkeyTests {
   @Test func displayAndUsability() {
-    let hotkey = Hotkey(keyCode: 18, modifiers: Hotkey.control | Hotkey.option)
-    #expect(hotkey.display(key: "1") == "⌃⌥1")
+    let hotkey = Hotkey(keyCode: 18, modifiers: Hotkey.control | Hotkey.option, key: "1")
+    #expect(hotkey.display == "⌃⌥1")
     #expect(hotkey.isUsable)
-    #expect(!Hotkey(keyCode: 18, modifiers: Hotkey.shift).isUsable)
+    #expect(!Hotkey(keyCode: 18, modifiers: Hotkey.shift, key: "1").isUsable)
   }
 
   @Test func profilesWithoutAHotkeyStillDecode() throws {

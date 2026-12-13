@@ -24,6 +24,8 @@ public enum DesktopInstances {
     /// False when any instance's argv could not be read: crab-mon cannot tell whether a profile's
     /// instance is already running, so it must not launch another (brief §5, Launch and switch).
     public var readerHealthy = true
+
+    public init() {}
   }
 
   /// The data dir an instance runs on: its `--user-data-dir`, else the default dir.

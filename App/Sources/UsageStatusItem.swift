@@ -9,13 +9,16 @@ import SwiftUI
 @MainActor
 final class UsageStatusItem: NSObject {
   private let model: AppModel
+  private let switcher: Switcher
   private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
   private let popover = NSPopover()
   private var shownTitle = NSAttributedString()
   var onDiscover: (() -> Void)?
+  var onProfiles: (() -> Void)?
 
-  init(model: AppModel) {
+  init(model: AppModel, switcher: Switcher) {
     self.model = model
+    self.switcher = switcher
     super.init()
     item.autosaveName = "crab-mon.usage"
     item.button?.target = self
@@ -27,9 +30,14 @@ final class UsageStatusItem: NSObject {
         self?.popover.performClose(nil)
         self?.onDiscover?()
       },
+      profiles: { [weak self] in
+        self?.popover.performClose(nil)
+        self?.onProfiles?()
+      },
       turnOnPolling: { [weak self] in self?.confirmPolling($0) },
       rename: { [weak self] in self?.rename($0) })
-    let hosting = NSHostingController(rootView: PopoverView(model: model, actions: actions))
+    let hosting = NSHostingController(
+      rootView: PopoverView(model: model, actions: actions).environmentObject(switcher))
     hosting.sizingOptions = .preferredContentSize
     popover.contentViewController = hosting
     render()
@@ -53,8 +61,11 @@ final class UsageStatusItem: NSObject {
     let font = NSFont.monospacedDigitSystemFont(
       ofSize: NSFont.systemFontSize(for: .small) + 1, weight: .regular)
     let title = NSMutableAttributedString()
-    func add(_ text: String, _ color: NSColor) {
-      title.append(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]))
+    func add(_ text: String, _ color: NSColor, front: Bool = false) {
+      var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+      // The frontmost profile's account is underlined (brief §5, UI).
+      if front { attributes[.underlineStyle] = NSUnderlineStyle.thick.rawValue }
+      title.append(NSAttributedString(string: text, attributes: attributes))
     }
     if !model.openWarnings.isEmpty { add("⚠︎ ", .systemOrange) }
     let accounts = model.pollingAccounts
@@ -63,9 +74,11 @@ final class UsageStatusItem: NSObject {
       if index > 0 { add("  ", .labelColor) }
       let state = model.usage[account]
       let dot = model.profiles(on: account).first.map(model.color) ?? .secondaryLabelColor
+      let front =
+        switcher.frontmostProfile.map { id in model.profiles(on: account).contains { $0.id == id } } ?? false
       add("●", dot)
       guard let reading = state?.reading, let weekly = reading.weekly else {
-        add(" –", .secondaryLabelColor)
+        add(" –", .secondaryLabelColor, front: front)
         continue
       }
       let dim = state?.problem != nil || Format.isStale(reading, now: Date())
@@ -73,7 +86,7 @@ final class UsageStatusItem: NSObject {
         dim
         ? .secondaryLabelColor
         : weekly.percent >= 95 ? .systemRed : weekly.percent >= 80 ? .systemOrange : .labelColor
-      add(String(format: " %.0f%%", weekly.percent), color)
+      add(String(format: " %.0f%%", weekly.percent), color, front: front)
     }
     // Redraw the menu bar only when the title changes: each change relayouts it.
     guard !title.isEqual(to: shownTitle) else { return }
