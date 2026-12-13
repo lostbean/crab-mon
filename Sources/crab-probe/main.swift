@@ -1,3 +1,173 @@
+// crab-probe: answers the brief's first-build-task questions (brief §4) on the machine it runs on.
+// It prints only yes/no answers, names, dates, sizes and short hashes. It never prints a token,
+// an email, an environment value or a raw account ID, and $HOME is shown as "~".
 import CrabMonCore
+import CrabMonSystem
+import CryptoKit
+import Foundation
 
-print("crab-probe \(CrabMonCore.version)")
+nonisolated(unsafe) let home = NSHomeDirectory()
+nonisolated(unsafe) let fm = FileManager.default
+nonisolated(unsafe) let now = Date()
+func tilde(_ path: String) -> String { path.hasPrefix(home) ? "~" + path.dropFirst(home.count) : path }
+func shortHash(_ s: String) -> String {
+  SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined().prefix(6).description
+}
+func age(_ date: Date?) -> String {
+  guard let date else { return "?" }
+  let h = now.timeIntervalSince(date) / 3600
+  return abs(h) < 48 ? String(format: "%.1f h", h) : String(format: "%.0f d", h / 24)
+}
+func jsonObject(_ path: String) -> [String: Any]? {
+  guard let data = fm.contents(atPath: path) else { return nil }
+  return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+}
+func accountHash(_ path: String) -> String {
+  guard let obj = jsonObject(path) else { return "unreadable" }
+  guard let account = obj["oauthAccount"] as? [String: Any], let id = account["accountUuid"] as? String else {
+    return "no oauthAccount"
+  }
+  return shortHash(id)
+}
+func mtime(_ path: String) -> Date? { (try? fm.attributesOfItem(atPath: path))?[.modificationDate] as? Date }
+
+print("crab-probe \(CrabMonCore.version) — \(ISO8601DateFormatter().string(from: now))")
+print("macOS \(Foundation.ProcessInfo.processInfo.operatingSystemVersionString)\n")
+
+// A. Keychain items (names and dates only)
+print("## A. Keychain items")
+let items = KeychainCatalog.claudeItems()
+for item in items { print("- \(item.service)  kind=\(item.kind)  modified \(age(item.modified)) ago") }
+
+// B. Code config dirs: candidates, sign-in evidence, spellings matched to items
+print("\n## B. Claude Code config dirs")
+let itemNames = Set(items.map(\.service))
+let candidates = ((try? fm.contentsOfDirectory(atPath: home)) ?? []).filter { $0.hasPrefix(".claude") }
+  .sorted()
+for name in candidates {
+  let path = home + "/" + name
+  var isDir: ObjCBool = false
+  guard fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else { continue }
+  let state = path + "/.claude.json"
+  let hasState = fm.fileExists(atPath: state)
+  let spellings = [path, path + "/", "~/" + name, (path as NSString).resolvingSymlinksInPath]
+  let matched = Set(spellings).filter { itemNames.contains(KeychainItemName.forConfigDir($0).service) }
+  print(
+    "- \(tilde(path))  state=\(hasState ? accountHash(state) : "none")  items matched by spelling: "
+      + (matched.isEmpty
+        ? "none"
+        : matched.map { "\(tilde($0)) -> \(KeychainItemName.forConfigDir($0).service)" }.joined(
+          separator: ", ")))
+}
+print("- default state ~/.claude.json  account=\(accountHash(home + "/.claude.json"))")
+
+// C. Silent `security` read per credential item
+print("\n## C. Silent read through /usr/bin/security (5 s timeout)")
+for item in items {
+  switch item.kind {
+  case .defaultProfile, .configDir, .overflow: break
+  default: continue
+  }
+  let result = ProcessRunner.run(
+    "/usr/bin/security", ["find-generic-password", "-s", item.service, "-w"], timeout: 5)
+  let shape = CredentialShape.inspect(result.stdout)
+  let expiry =
+    shape?.expiresAt.map {
+      $0 > now
+        ? "expires in \(age(now.addingTimeInterval(now.timeIntervalSince($0))))" : "expired \(age($0)) ago"
+    } ?? "no expiresAt"
+  print(
+    "- \(item.service): outcome=\(result.outcome) \(Int(result.elapsed * 1000)) ms, bytes=\(shape?.byteCount ?? 0), json=\(shape?.isJSON ?? false), \(expiry)"
+  )
+  // Only Claude's own keys: other entries (MCP logins) are named after the user's servers.
+  let claudeKeys = shape?.keyPaths.filter { $0.hasPrefix("claudeAiOauth") } ?? []
+  let otherTopLevel = shape?.keyPaths.filter { !$0.contains(".") && $0 != "claudeAiOauth" } ?? []
+  if !claudeKeys.isEmpty {
+    print("    keys: \(claudeKeys.joined(separator: ", "))  other top-level: \(otherTopLevel)")
+  }
+  if let expires = shape?.expiresAt, let modified = item.modified {
+    print(
+      String(format: "    expiresAt − item modified = %.2f h", expires.timeIntervalSince(modified) / 3600))
+  }
+}
+
+// D. Default state file and siblings: account history
+print("\n## D. Default state file and siblings")
+let siblings = ((try? fm.contentsOfDirectory(atPath: home)) ?? []).filter { $0.hasPrefix(".claude.json") }
+  .sorted()
+for name in siblings {
+  print(
+    "- ~/\(name)  account=\(accountHash(home + "/" + name))  modified \(age(mtime(home + "/" + name))) ago")
+}
+
+// E. Desktop data dirs
+print("\n## E. Desktop data dirs")
+let support = home + "/Library/Application Support"
+for name in ((try? fm.contentsOfDirectory(atPath: support)) ?? []).filter({ $0.hasPrefix("Claude") }).sorted()
+{
+  let dir = support + "/" + name
+  let config = jsonObject(dir + "/config.json")
+  let account = (config?["lastKnownAccountUuid"] as? String).map(shortHash) ?? "none"
+  let themeKeys =
+    config.map { $0.keys.filter { $0.lowercased().contains("theme") || $0 == "darkMode" }.sorted() } ?? []
+  let history = jsonObject(dir + "/plan-usage-history.json")
+  let samples = (history?["samples"] as? [Any])?.count
+  print(
+    "- \(name): config.json=\(config != nil) account=\(account) themeKeys=\(themeKeys) usageHistorySamples=\(samples.map(String.init) ?? "none")"
+  )
+}
+
+// F. Claude processes
+print("\n## F. Claude processes (current user)")
+let procs = ProcessTable.currentUser()
+nonisolated(unsafe) let byPID = Dictionary(procs.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+func pattern(_ p: String) -> String {
+  tilde(p).replacingOccurrences(of: #"/\d+\.\d+\.\d+[^/]*"#, with: "/<ver>", options: .regularExpression)
+}
+nonisolated(unsafe) let desktopMains = procs.filter {
+  $0.executablePath?.hasSuffix(".app/Contents/MacOS/Claude") == true
+}
+for main in desktopMains {
+  let dir = main.args?.flagValue("--user-data-dir").map(tilde) ?? "(no flag: default)"
+  print("- Desktop main pid=\(main.pid) data dir=\(dir)")
+}
+func desktopAncestor(_ p: RunningProcess) -> RunningProcess? {
+  var current = byPID[p.parentPID]
+  var hops = 0
+  while let c = current, hops < 20 {
+    if desktopMains.contains(where: { $0.pid == c.pid }) { return c }
+    current = byPID[c.parentPID]
+    hops += 1
+  }
+  return nil
+}
+var groups: [String: Int] = [:]
+for p in procs {
+  guard let exe = p.executablePath else { continue }
+  let argv0 = p.args?.argv.first.map { ($0 as NSString).lastPathComponent } ?? "?"
+  let argv1 = p.args?.argv.dropFirst().first ?? ""
+  let isClaudeCLI =
+    exe.contains("/claude/versions/") || exe.contains("/claude-code") || argv0 == "claude"
+    || argv1.contains("claude-code")
+  guard isClaudeCLI, !exe.contains("Claude.app/Contents/Frameworks") else { continue }
+  let ancestor = desktopAncestor(p).map { "desktop pid \($0.pid)" } ?? "no desktop ancestor"
+  groups["kernel name=\(p.name) exe=\(pattern(exe)) argv0=\(argv0) | \(ancestor)", default: 0] += 1
+}
+for (key, count) in groups.sorted(by: { $0.key < $1.key }) { print("- \(count)× \(key)") }
+
+// G. Session files
+print("\n## G. Session files per config dir")
+for name in candidates {
+  let dir = home + "/" + name + "/sessions"
+  guard let files = try? fm.contentsOfDirectory(atPath: dir) else { continue }
+  var alive = 0
+  var kinds: [String: Int] = [:]
+  for file in files where file.hasSuffix(".json") {
+    guard let obj = jsonObject(dir + "/" + file), let pid = obj["pid"] as? Int else { continue }
+    if kill(pid_t(pid), 0) == 0 { alive += 1 }
+    kinds["kind=\(obj["kind"] ?? "?") entrypoint=\(obj["entrypoint"] ?? "?")", default: 0] += 1
+  }
+  print(
+    "- ~/\(name)/sessions: \(files.count) files, \(alive) alive; \(kinds.sorted { $0.key < $1.key }.map { "\($0.value)× \($0.key)" }.joined(separator: "; "))"
+  )
+}

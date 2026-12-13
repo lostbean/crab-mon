@@ -31,7 +31,7 @@ It stays within a measured resource budget. If it works, multi-account users sto
 
 ### Goals (measurable; see Exams in §4)
 
-- **Usage.** For each opted-in account whose token is valid, the weekly figure is at most 10 min old. Otherwise the figure is shown stale with its age. It matches `/usage` read in the same minute within 1 point.
+- **Usage.** For each opted-in account whose token is valid (Claude Code refreshes it while in use; it lasts 8 h, see `probe-findings.md`), the weekly figure is at most 10 min old. Otherwise the figure is shown stale with its age. It matches `/usage` read in the same minute within 1 point.
 - **Switching.** Each profile hotkey focuses the right Desktop instance within 1 s. This includes instances crab-mon did not launch, with the default instance running beside others. The frontmost profile is highlighted.
 - **Drift.** A profile half that changes account, signs out, or loses its Keychain item raises a warning within 10 s, naming the half and the fix. A sign-out never shows as a match.
 - **Projects.** Watched-checkout status is current within 2 s of opening the dropdown. Worktrees and branches are listed with their last change. Live sessions are attached to their worktree. Ports match `lsof` at tab open or refresh.
@@ -95,8 +95,9 @@ It stays within a measured resource budget. If it works, multi-account users sto
 ### Writes outside crab-mon's own folder
 
 - the login item;
-- new profile dirs;
-- a theme key, written only into a Desktop data dir crab-mon just created, before its first launch.
+- new profile dirs.
+
+(A Desktop theme write was dropped: Desktop has no per-instance theming, see `probe-findings.md`.)
 
 ### Claude internals
 
@@ -172,7 +173,7 @@ Each state shows one line of next step and a link to Diagnostics.
 - status on open matches `git status`;
 - ports match `lsof`;
 - "unknown" is shown, never a false "clean";
-- the only outside writes are the three in the list above.
+- the only outside writes are the two in the list above.
 
 **CI** (GitHub macOS runners, at macOS 14 and the latest):
 - readers run against redacted per-version fixtures;
@@ -183,7 +184,7 @@ Each state shows one line of next step and a link to Diagnostics.
 - the parsers are fuzzed;
 - a nightly job runs the contract fixtures against the latest Claude Code, native and npm.
 
-### First build task (2-day time box)
+### First build task (2-day time box; done, results in `probe-findings.md`)
 
 - Confirm the silent `security` read for the native, npm, Homebrew and Desktop-embedded installs. Fallback: prompt once per token rotation if accepted, otherwise no usage for that install method.
 - Find out what the overflow and write-check items are.
@@ -246,7 +247,6 @@ These are guesses:
 - A hotkey activates the instance, or launches it only while the `--user-data-dir` reader is healthy.
 - Hotkeys use Carbon `RegisterEventHotKey`.
 - "Open terminal" writes one `.command` file per profile under crab-mon's folder and opens it with the user's default app for that file type.
-- A Desktop theme is offered only for Desktop dirs crab-mon creates.
 
 ### Usage
 
@@ -352,7 +352,7 @@ These are guesses:
   - The statusline `rate_limits` could replace the endpoint or complement it while sessions run (simp-3-1, inv-4-3).
   - The usage item shows weekly, not the limit closest to running out (comp-2-9).
   - Part 2 has no go/no-go gate (simp-4-1).
-- **Resolved by the first build task:**
+- **Resolved by the first build task** (see `probe-findings.md`; still open: the silent read for npm, Homebrew and embedded installs, `oauthAccount` after `/logout`, and the statusline payload):
   - Is the `security` read silent for each install method?
   - What are the overflow and write-check items?
   - The token lifetime.

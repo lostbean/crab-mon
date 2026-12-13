@@ -6,11 +6,14 @@ let package = Package(
   platforms: [.macOS(.v14)],
   products: [
     .library(name: "CrabMonCore", targets: ["CrabMonCore"]),
+    .library(name: "CrabMonSystem", targets: ["CrabMonSystem"]),
     .executable(name: "crab-probe", targets: ["crab-probe"]),
   ],
   targets: [
     .target(name: "CrabMonCore"),
-    .executableTarget(name: "crab-probe", dependencies: ["CrabMonCore"]),
+    .target(name: "CrabMonSystem", dependencies: ["CrabMonCore"]),
+    .executableTarget(name: "crab-probe", dependencies: ["CrabMonCore", "CrabMonSystem"]),
     .testTarget(name: "CrabMonCoreTests", dependencies: ["CrabMonCore"]),
+    .testTarget(name: "CrabMonSystemTests", dependencies: ["CrabMonSystem"]),
   ]
 )
