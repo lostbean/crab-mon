@@ -39,8 +39,8 @@ It stays within a measured resource budget. If it works, multi-account users sto
   - On a clean macOS user account with Claude's defaults, first run proposes exactly one profile and needs no edits.
   - On other layouts, everything comes from discovery or Settings: non-default dirs, Code-only, Desktop-only, API-key login, a Desktop app outside `/Applications`.
 - **Budget**, per architecture:
-  - dropdown closed: average CPU < 0.5% of one core, RSS < 60 MB, average wakeups ≤ 1/s, no `git status`;
-  - dropdown open: CPU < 3%, RSS < 80 MB.
+  - dropdown closed: average CPU < 0.5% of one core, physical footprint < 60 MB (RSS also counts shared system libraries; measured 21 MB footprint against 70 MB RSS in W2), average wakeups ≤ 1/s, no `git status`;
+  - dropdown open: CPU < 3%, physical footprint < 80 MB.
 - **Robustness.**
   - No child process outlives its deadline, and none is left 10 s after the popover closes.
   - Every failure class shows its own state.
