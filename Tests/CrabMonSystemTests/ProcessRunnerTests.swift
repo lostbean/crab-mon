@@ -52,3 +52,16 @@ import Testing
     }
   }
 }
+
+@Suite struct BusyPoolTests {
+  /// On CI the shared dispatch pool was busy with git runs and output came back empty.
+  @Test func outputIsCompleteWhileTheDispatchPoolIsSaturated() {
+    let release = DispatchSemaphore(value: 0)
+    let blockers = 128
+    for _ in 0..<blockers { DispatchQueue.global(qos: .utility).async { release.wait() } }
+    defer { for _ in 0..<blockers { release.signal() } }
+    let result = ProcessRunner.run("/bin/echo", ["hello"], timeout: 10)
+    #expect(result.outcome == .exited(0))
+    #expect(String(decoding: result.stdout, as: UTF8.self) == "hello\n")
+  }
+}

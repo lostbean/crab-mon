@@ -90,13 +90,17 @@ public enum ProcessRunner {
 
     let stdoutBox = DataBox()
     let stderrBox = DataBox()
+    // Dedicated threads, not the shared dispatch pool: when the pool is busy (many git runs at
+    // once) a pooled read could start late, and output would be lost.
     let readers = DispatchGroup()
     for (fd, box) in [(outPipe[0], stdoutBox), (errPipe[0], stderrBox)] {
       readers.enter()
-      DispatchQueue.global(qos: .utility).async {
+      let thread = Thread {
         box.data = FileHandle(fileDescriptor: fd, closeOnDealloc: true).readDataToEndOfFile()
         readers.leave()
       }
+      thread.qualityOfService = .utility
+      thread.start()
     }
 
     var status: Int32 = 0
@@ -123,7 +127,9 @@ public enum ProcessRunner {
     }
     // Kill anything left in the group (grandchildren holding the pipes open), then drain.
     killpg(pid, SIGKILL)
-    _ = readers.wait(timeout: .now() + 1)
+    // The group is dead, so the pipes close and the reads end; a read still open after 5 s means
+    // the output is incomplete, which is reported as a timeout, never as success.
+    if readers.wait(timeout: .now() + 5) == .timedOut, case .exited = outcome { outcome = .timedOut }
     return Result(
       outcome: outcome ?? .timedOut, stdout: stdoutBox.data, stderr: stderrBox.data,
       elapsed: Date().timeIntervalSince(start))
