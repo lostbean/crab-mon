@@ -123,6 +123,7 @@ struct CheckoutRow: View {
           }
           let detail = [
             counts(worktrees: active.count, branches: branches.count),
+            projects.processSummary(checkout),
             projects.lastChange(checkout).map { "changed " + ProjectsFormat.ago($0) } ?? "",
           ].filter { !$0.isEmpty }.joined(separator: " · ")
           if !detail.isEmpty {

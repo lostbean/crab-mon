@@ -53,9 +53,104 @@ final class ProjectsModel: ObservableObject {
   @Published private(set) var statuses: [String: StatusState] = [:]
   @Published private(set) var scanning = false
   @Published var expanded: Set<String> = []
+  /// Processes in watched worktrees, from the 60 s pass.
+  @Published private(set) var work = WorkProcesses()
+  /// Listening ports, read when the Ports tab opens or refreshes.
+  @Published private(set) var portGroups: [PortGroup] = []
+  @Published private(set) var portsAt: Date?
+  @Published private(set) var portsLoading = false
+  private var processTick: Timer?
   var onChange: (() -> Void)?
 
   init(settings: AppModel) { self.settings = settings }
+
+  // MARK: Processes and ports
+
+  /// Every live worktree path of every checkout, for tying processes to worktrees.
+  private var worktreePaths: [String] {
+    checkouts.flatMap { checkout in
+      [checkout.path] + (lists[checkout.id]?.worktrees ?? []).filter { !$0.prunable && !$0.bare }.map(\.path)
+    }
+  }
+
+  /// The 60 s process pass runs only while checkouts are watched.
+  private func updateProcessTick() {
+    if checkouts.isEmpty {
+      processTick?.invalidate()
+      processTick = nil
+      if work != WorkProcesses() { work = WorkProcesses() }
+      return
+    }
+    guard processTick == nil else { return }
+    let tick = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { self?.scanProcesses() }
+    }
+    tick.tolerance = 10
+    RunLoop.main.add(tick, forMode: .common)
+    processTick = tick
+  }
+
+  /// Coalesces the first-load scans of many checkouts into one pass.
+  private var processScanPending = false
+  private func scheduleProcessScan() {
+    guard !processScanPending else { return }
+    processScanPending = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+      MainActor.assumeIsolated {
+        self?.processScanPending = false
+        self?.scanProcesses()
+      }
+    }
+  }
+
+  private func scanProcesses() {
+    let paths = worktreePaths
+    queue.async {
+      let result = WorkScanner.scan(worktrees: paths, ports: false)
+      Task { @MainActor [weak self] in
+        guard let self, result != self.work else { return }
+        self.work = result
+        self.notify()
+      }
+    }
+  }
+
+  func refreshPorts() {
+    let paths = worktreePaths
+    portsLoading = true
+    queue.async {
+      let result = WorkScanner.scan(worktrees: paths, ports: true)
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        self.portsLoading = false
+        self.portGroups = PortGroup.build(result)
+        self.portsAt = Date()
+        if !paths.isEmpty, result.processes.filter({ $0.worktree != nil }) != self.work.processes {
+          self.work = WorkProcesses(processes: result.processes.filter { $0.worktree != nil })
+          self.notify()
+        }
+      }
+    }
+  }
+
+  /// "checkout" for a main worktree, "checkout · branch" for a linked one.
+  func label(worktree: String) -> String {
+    for checkout in checkouts {
+      if worktree == checkout.path { return checkout.name }
+      if let linked = lists[checkout.id]?.worktrees.first(where: { $0.path == worktree }) {
+        return checkout.name + " · " + (linked.branch ?? URL(fileURLWithPath: worktree).lastPathComponent)
+      }
+    }
+    return URL(fileURLWithPath: worktree).lastPathComponent
+  }
+
+  func processSummary(_ checkout: Checkout) -> String {
+    let paths = Set([checkout.path] + (lists[checkout.id]?.worktrees.map(\.path) ?? []))
+    let counts = work.counts(in: paths)
+    return ProcessKind.allCases.compactMap { kind in
+      counts[kind].map { "\($0) \(kind.rawValue)" }
+    }.joined(separator: " · ")
+  }
 
   // MARK: Finding
 
@@ -89,6 +184,7 @@ final class ProjectsModel: ObservableObject {
       checkouts = []
       lists = [:]
       watcher?.stop()
+      updateProcessTick()
       notify()
       return
     }
@@ -102,6 +198,7 @@ final class ProjectsModel: ObservableObject {
       watcher ?? RefWatcher { [weak self] paths in Task { @MainActor in self?.refChanged(paths) } }
     self.watcher = watcher
     watcher.watch(checkouts.map(\.commonDir))
+    updateProcessTick()
     notify()
   }
 
@@ -144,7 +241,10 @@ final class ProjectsModel: ObservableObject {
       Task { @MainActor [weak self] in
         guard let self, self.checkouts.contains(where: { $0.id == checkout.id }) else { return }
         if self.lists[checkout.id] != result {
+          let first = self.lists[checkout.id] == nil
           self.lists[checkout.id] = result
+          // The first lists bring the worktree paths the process pass needs.
+          if first { self.scheduleProcessScan() }
           self.notify()
         }
       }
@@ -255,11 +355,12 @@ final class ProjectsModel: ObservableObject {
     }
   }
 
-  var totals: (worktrees: Int, branches: Int) {
+  var totals: (worktrees: Int, branches: Int, processes: Int) {
     let now = Date()
-    return checkouts.reduce((0, 0)) { sum, checkout in
+    let lists = checkouts.reduce((0, 0)) { sum, checkout in
       (sum.0 + activeWorktrees(checkout, now: now).count, sum.1 + activeBranches(checkout, now: now).count)
     }
+    return (lists.0, lists.1, work.inWorktrees)
   }
 
   func sessionCount(_ worktree: String, among worktrees: [String]) -> Int {
