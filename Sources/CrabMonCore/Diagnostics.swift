@@ -82,6 +82,8 @@ public struct DiagnosticsInput: Sendable {
   public var sessions: [SessionLine] = []
   public var unmapped: [String: Int] = [:]
   public var orphanItems: [(String, Date?)] = []
+  /// One line per watched checkout or refused folder; paths are redacted when printed.
+  public var checkouts: [String] = []
   public var defaultAccountHistory: [(Date, AccountID?)] = []
   public var liveChildren: [Int32] = []
   public var own: [(String, String)] = []
@@ -141,6 +143,10 @@ public enum DiagnosticsReport {
     }
     let unmapped = input.unmapped.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }
     lines.append("Unmapped Claude processes: \(unmapped.isEmpty ? "none" : unmapped.joined(separator: ", "))")
+
+    lines.append("\n## Watched checkouts")
+    if input.checkouts.isEmpty { lines.append("none") }
+    for line in input.checkouts { lines.append(Redact.path(line, home: home)) }
 
     lines.append("\n## Default state file account history")
     if input.defaultAccountHistory.isEmpty { lines.append("none recorded") }

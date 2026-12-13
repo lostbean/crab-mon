@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var usageItem: UsageStatusItem?
   private var resourcesItem: ResourcesStatusItem?
   private var safeModeItem: SafeModeItem?
+  private lazy var projects = ProjectsModel(settings: model)
+  private var workItem: WorkStatusItem?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     let safeMode = journal.begin()
@@ -30,14 +32,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return
     }
 
-    let usageItem = UsageStatusItem(model: model, switcher: switcher)
+    let usageItem = UsageStatusItem(model: model, switcher: switcher, projects: projects)
     usageItem.onDiscover = { [weak self] in self?.showDiscovery() }
     usageItem.onProfiles = { [weak self] in self?.showProfiles() }
     self.usageItem = usageItem
     model.onChange = { [weak self] in
       self?.usageItem?.render()
       self?.updateResourcesItem()
+      self?.projects.settingsChanged()
+      self?.updateWorkItem()
     }
+    projects.onChange = { [weak self] in self?.updateWorkItem() }
     model.onFirstRun = { [weak self] in
       DispatchQueue.main.async { MainActor.assumeIsolated { self?.showDiscovery() } }
     }
@@ -45,8 +50,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.frontmostProfile = { [weak self] in self?.switcher.frontmostProfile }
     model.start()
     updateResourcesItem()
+    projects.settingsChanged()
     switcher.onChange = { [weak usageItem] in usageItem?.render() }
     switcher.start()
+    #if DEBUG
+      // For visual checks: launch with `-crabmonOpenTab projects` to open the popover on that tab.
+      if let name = UserDefaults.standard.string(forKey: "crabmonOpenTab"),
+        let tab = PopoverView.Tab.allCases.first(where: { $0.rawValue.lowercased() == name })
+      {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+          MainActor.assumeIsolated { self?.usageItem?.toggle(anchor: self?.usageItem?.button, tab: tab) }
+        }
+        if let name = UserDefaults.standard.string(forKey: "crabmonExpand") {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            MainActor.assumeIsolated {
+              guard let self, let checkout = self.projects.checkouts.first(where: { $0.name == name }) else {
+                return
+              }
+              self.projects.toggle(checkout)
+            }
+          }
+        }
+        if let path = UserDefaults.standard.string(forKey: "crabmonSnapshot") {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak self] in
+            MainActor.assumeIsolated { self?.usageItem?.snapshot(to: path) }
+          }
+        }
+      }
+    #endif
   }
 
   func applicationWillTerminate(_ notification: Notification) { journal.markCleanExit() }
@@ -58,6 +89,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       item.remove()
       resourcesItem = nil
     }
+  }
+
+  /// Shown while the setting is on and at least one folder is watched.
+  private func updateWorkItem() {
+    let wanted = model.showWorkItem && !model.file.watchedFolders.isEmpty
+    if wanted, workItem == nil {
+      let item = WorkStatusItem()
+      item.onClick = { [weak self, weak item] in self?.usageItem?.toggle(anchor: item?.button, tab: .projects)
+      }
+      workItem = item
+    } else if !wanted, let item = workItem {
+      item.remove()
+      workItem = nil
+    }
+    let totals = projects.totals
+    workItem?.render(worktrees: totals.worktrees, branches: totals.branches)
   }
 
   private func showProfiles() {
