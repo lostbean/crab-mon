@@ -244,7 +244,7 @@ These are guesses:
 
 - Desktop is found by its bundle id. Settings show the resolved path and version; a running copy is preferred, then the newest.
 - Instances are identified from main processes only, with argv taken from KERN_PROCARGS2 as a single `--flag=value` argument.
-- A hotkey activates the instance, or launches it only while the `--user-data-dir` reader is healthy.
+- A hotkey activates the instance, or launches it only while the `--user-data-dir` reader is healthy. For a profile with no Desktop half, the hotkey opens its terminal. Hotkeys are optional, never assigned by default, and need ⌘, ⌃ or ⌥; one another app holds shows as "in use".
 - Hotkeys use Carbon `RegisterEventHotKey`.
 - "Open terminal" writes one `.command` file per profile under crab-mon's folder and opens it with the user's default app for that file type.
 
