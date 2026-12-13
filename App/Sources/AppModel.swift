@@ -61,7 +61,7 @@ final class AppModel: ObservableObject {
       migrateW2OptIn()
     case .unusable(let reason): storeProblem = reason
     }
-    log.record("settings", storeProblem ?? "ok")
+    record("settings", storeProblem ?? "ok")
     let tick = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.check() }
     }
@@ -87,6 +87,13 @@ final class AppModel: ObservableObject {
       MainActor.assumeIsolated { self?.rescheduleAllWithJitter() }
     }
     for account in pollingAccounts { schedule(account, after: 0) }
+  }
+
+  /// Records a source state. Writing `log` fires objectWillChange even for no change, so the
+  /// same state is skipped here, keeping the steady 5 s tick from redrawing anything.
+  private func record(_ source: String, _ state: String) {
+    guard log.current(source) != state else { return }
+    log.record(source, state)
   }
 
   // MARK: Settings
@@ -120,7 +127,7 @@ final class AppModel: ObservableObject {
     apply: @escaping @MainActor (T) -> Void
   ) {
     if let started = running[name] {
-      if Date().timeIntervalSince(started) > Self.sourceDeadline { log.record(name, "timed out") }
+      if Date().timeIntervalSince(started) > Self.sourceDeadline { record(name, "timed out") }
       return
     }
     running[name] = Date()
@@ -142,7 +149,7 @@ final class AppModel: ObservableObject {
     }
     runSource("sessions", on: sessionQueue, work) { [weak self] map in
       guard let self else { return }
-      self.log.record("sessions", "ok")
+      self.record("sessions", "ok")
       if map != self.sessions {
         self.sessions = map
         for account in self.pollingAccounts { self.reschedule(account) }
@@ -161,7 +168,7 @@ final class AppModel: ObservableObject {
   private func networkChanged(online: Bool) {
     guard offline == online else { return }
     offline = !online
-    log.record("network", online ? "online" : "offline")
+    record("network", online ? "online" : "offline")
     if online {
       rescheduleAllWithJitter()
     } else {
@@ -270,7 +277,7 @@ final class AppModel: ObservableObject {
     let watcher = watcher
     let work: @Sendable () -> [AccountWatcher.ProfileStatus] = { watcher.check(profiles) }
     runSource("accounts", on: watchQueue, work) { [weak self] result in
-      self?.log.record("accounts", "ok")
+      self?.record("accounts", "ok")
       self?.apply(result)
     }
   }
@@ -295,7 +302,7 @@ final class AppModel: ObservableObject {
       try store.save(file)
     } catch {
       storeProblem = "settings.json couldn't be written"
-      log.record("settings", "write failed")
+      record("settings", "write failed")
     }
   }
 
@@ -396,7 +403,7 @@ final class AppModel: ObservableObject {
       if problem == .rateLimited || problem == .transient || problem == .timedOut { state.backoffSteps += 1 }
     }
     usage[account] = state
-    log.record("usage " + label(account), state.problem?.label ?? "ok")
+    record("usage " + label(account), state.problem?.label ?? "ok")
     notify()
     schedule(account, after: interval(account))
   }

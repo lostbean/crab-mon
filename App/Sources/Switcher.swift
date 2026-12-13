@@ -169,8 +169,10 @@ final class Switcher: ObservableObject {
 
   private var registeredProfiles: [Profile] = []
 
+  /// Model changes arrive often (each source state, each poll); only a profile change re-matches.
   private func profilesChanged() {
-    if model.profiles != registeredProfiles { registerHotkeys() }
+    guard model.profiles != registeredProfiles else { return }
+    registerHotkeys()
     refresh()
   }
 
