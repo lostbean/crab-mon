@@ -151,7 +151,7 @@ final class Switcher: ObservableObject {
   func openTerminal(_ profile: Profile) {
     problem = nil
     guard let code = profile.code else { return }
-    let folder = ProfileStore.defaultDirectory.appendingPathComponent("terminals", isDirectory: true)
+    let folder = SettingsStore.defaultDirectory.appendingPathComponent("terminals", isDirectory: true)
     let url = folder.appendingPathComponent(profile.id.uuidString + ".command")
     do {
       try FileManager.default.createDirectory(

@@ -74,9 +74,9 @@ import Testing
   }
 
   @Test func storeRoundTripsAndRefusesNewerFiles() throws {
-    let store = ProfileStore(directory: URL(fileURLWithPath: root + "/app"))
+    let store = SettingsStore(directory: URL(fileURLWithPath: root + "/app"))
     #expect(store.load() == .firstRun)
-    let file = ProfileFile(
+    let file = SettingsFile(
       profiles: [Profile(name: "p", colorIndex: 1, code: nil, desktop: nil, expectedAccount: nil)],
       accountLabels: ["a": "Personal"])
     try store.save(file)
@@ -85,6 +85,51 @@ import Testing
       store.url.path,
       #"{"version":99,"profiles":[],"accountLabels":{},"acknowledgedWarnings":[],"usagePolling":[]}"#)
     if case .unusable = store.load() {} else { Issue.record("a newer file must not load") }
+  }
+}
+
+@Suite struct SettingsMigrationTests {
+  let dir = URL(fileURLWithPath: NSTemporaryDirectory() + "crab-mon-settings-" + UUID().uuidString)
+
+  @Test func versionOneProfilesFileMigratesWithABackup() throws {
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let v1 =
+      #"{"version":1,"profiles":[],"accountLabels":{"a":"Personal"},"acknowledgedWarnings":[],"usagePolling":["a"]}"#
+    try Data(v1.utf8).write(to: dir.appendingPathComponent("profiles.json"))
+    let store = SettingsStore(directory: dir)
+    guard case .loaded(let file) = store.load() else {
+      Issue.record("v1 must load")
+      return
+    }
+    #expect(file.version == 2)
+    #expect(file.accountLabels == ["a": "Personal"])
+    #expect(file.usagePolling == ["a"])
+    #expect(file.idlePollMinutes == 30)
+    #expect(FileManager.default.fileExists(atPath: store.url.path))
+    #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("profiles.json").path))
+    let backups = try FileManager.default.contentsOfDirectory(
+      atPath: dir.appendingPathComponent("backups").path)
+    #expect(backups.count == 1 && backups[0].hasPrefix("profiles.json.v1."))
+    #expect(store.load() == .loaded(file))
+  }
+
+  @Test func newerFileIsLeftByteForByte() throws {
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let newer = Data(#"{"version":9,"somethingNew":true}"#.utf8)
+    let store = SettingsStore(directory: dir)
+    try newer.write(to: store.url)
+    if case .unusable = store.load() {} else { Issue.record("a newer file must be refused") }
+    #expect(try Data(contentsOf: store.url) == newer)
+    #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("backups").path))
+  }
+
+  @Test func garbageIsRefusedNotCrashed() throws {
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let store = SettingsStore(directory: dir)
+    for junk in ["", "[]", "{\"version\":\"two\"}", "{\"version\":2,\"profiles\":7}"] {
+      try Data(junk.utf8).write(to: store.url)
+      if case .unusable = store.load() {} else { Issue.record("junk must be refused: \(junk)") }
+    }
   }
 }
 

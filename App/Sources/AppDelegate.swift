@@ -21,6 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.onFirstRun = { [weak self] in
       DispatchQueue.main.async { MainActor.assumeIsolated { self?.showDiscovery() } }
     }
+    model.desktopMains = { [weak self] in self?.switcher.match.byProfile ?? [:] }
+    model.frontmostProfile = { [weak self] in self?.switcher.frontmostProfile }
     model.start()
     switcher.onChange = { [weak usageItem] in usageItem?.render() }
     switcher.start()

@@ -201,7 +201,7 @@ do {
     .filter { $0.executablePath?.hasSuffix("/Contents/MacOS/Claude") == true }
     .map { DesktopInstances.Running(pid: $0.pid, args: $0.args) }
   let profiles: [Profile]
-  if case .loaded(let file) = ProfileStore().load() { profiles = file.profiles } else { profiles = [] }
+  if case .loaded(let file) = SettingsStore().load() { profiles = file.profiles } else { profiles = [] }
   let match = DesktopInstances.match(
     running, profiles: profiles, defaultDir: home + "/Library/Application Support/Claude", home: home)
   for instance in running {
@@ -221,7 +221,7 @@ do {
 print("\n## J. Live sessions per profile")
 do {
   let profiles: [Profile]
-  if case .loaded(let file) = ProfileStore().load() { profiles = file.profiles } else { profiles = [] }
+  if case .loaded(let file) = SettingsStore().load() { profiles = file.profiles } else { profiles = [] }
   let running = ProcessTable.currentUser()
     .filter { $0.executablePath?.hasSuffix("/Contents/MacOS/Claude") == true }
     .map { DesktopInstances.Running(pid: $0.pid, args: $0.args) }
