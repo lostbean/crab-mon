@@ -1,0 +1,460 @@
+import AppKit
+import CrabMonCore
+import CrabMonSystem
+import SwiftUI
+
+/// The dropdown (brief §5, UI): tabs, open warnings, then one card per account.
+struct PopoverView: View {
+  enum Tab: String, CaseIterable {
+    case accounts = "Accounts"
+    case system = "System"
+  }
+
+  @ObservedObject var model: AppModel
+  let actions: PopoverActions
+  @State private var tab = Tab.accounts
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 2) {
+        ForEach(Tab.allCases, id: \.self) { item in
+          Button(item.rawValue) { tab = item }
+            .buttonStyle(TabButtonStyle(selected: tab == item))
+        }
+        Spacer()
+      }
+      .padding(.horizontal, 10)
+      .padding(.vertical, 8)
+      Divider()
+      ScrollView {
+        VStack(alignment: .leading, spacing: 10) {
+          switch tab {
+          case .accounts: AccountsTab(model: model, actions: actions)
+          case .system: SystemTab()
+          }
+        }
+        .padding(12)
+      }
+      .frame(maxHeight: 520)
+      .fixedSize(horizontal: false, vertical: true)
+      Divider()
+      HStack(spacing: 14) {
+        Button("Profiles…", action: actions.discover)
+        Spacer()
+        if !model.pollingAccounts.isEmpty { Button("Refresh", action: model.refreshAll) }
+        Button("Quit") { NSApp.terminate(nil) }
+      }
+      .buttonStyle(FooterButtonStyle())
+      .padding(.horizontal, 12)
+      .padding(.vertical, 8)
+    }
+    .frame(width: 360)
+    .font(.system(size: 13))
+  }
+}
+
+/// Things the popover asks its owner to do: they open windows or alerts outside the popover.
+struct PopoverActions {
+  let discover: () -> Void
+  let turnOnPolling: (AccountID) -> Void
+  let rename: (AccountID) -> Void
+}
+
+// MARK: Accounts
+
+struct AccountsTab: View {
+  @ObservedObject var model: AppModel
+  let actions: PopoverActions
+
+  var body: some View {
+    if let problem = model.storeProblem {
+      Banner(
+        icon: "exclamationmark.triangle", title: problem, detail: "crab-mon is leaving the file as it is.")
+    }
+    ForEach(model.openWarnings, id: \.key) { warning in
+      WarningBanner(model: model, warning: warning)
+    }
+    if model.profiles.isEmpty {
+      EmptyProfiles(discover: actions.discover)
+    }
+    TimelineView(.periodic(from: .now, by: 30)) { context in
+      VStack(spacing: 10) {
+        ForEach(model.accounts, id: \.self) { account in
+          if model.isPolling(account) {
+            AccountCard(model: model, account: account, now: context.date, actions: actions)
+          } else {
+            QuietAccountRow(model: model, account: account, actions: actions)
+          }
+        }
+        if !model.profilesWithoutAccount.isEmpty {
+          QuietProfilesRow(model: model, profiles: model.profilesWithoutAccount)
+        }
+      }
+    }
+  }
+}
+
+struct AccountCard: View {
+  @ObservedObject var model: AppModel
+  let account: AccountID
+  let now: Date
+  let actions: PopoverActions
+
+  var body: some View {
+    let state = model.usage[account]
+    let reading = state?.reading
+    let color = model.profiles(on: account).first.map { Color(nsColor: model.color($0)) } ?? .secondary
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        Circle().fill(color).frame(width: 8, height: 8)
+        Text(model.label(account)).fontWeight(.semibold)
+        Spacer()
+        if state?.inFlight == true {
+          ProgressView().controlSize(.mini)
+        } else if let reading {
+          Text(Format.ago(reading.fetchedAt, now: now)).foregroundStyle(.secondary).font(.caption)
+        }
+        Menu {
+          Button("Refresh now") { model.poll(account) }
+          Button("Rename…") { actions.rename(account) }
+          Divider()
+          Button("Turn off usage polling") { model.setPolling(account, on: false) }
+        } label: {
+          Image(systemName: "ellipsis")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+      }
+      if let reading, reading.fiveHour != nil || reading.weekly != nil {
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+          if let fiveHour = reading.fiveHour { UsageBar(label: "5-hour", window: fiveHour, color: color) }
+          if let weekly = reading.weekly { UsageBar(label: "Week", window: weekly, color: color) }
+          if let opus = reading.weeklyOpus { UsageBar(label: "Opus", window: opus, color: color) }
+        }
+        .opacity(Format.isStale(reading, now: now) || state?.problem != nil ? 0.55 : 1)
+        PaceLine(reading: reading, samples: state?.fiveHourSamples ?? [], now: now)
+      } else if state?.problem == nil {
+        Text("Fetching usage…").foregroundStyle(.secondary).font(.caption)
+      }
+      if let problem = state?.problem {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(problem.label.prefix(1).uppercased() + problem.label.dropFirst()).foregroundStyle(.orange)
+          Text(problem.nextStep).foregroundStyle(.secondary)
+        }
+        .font(.caption)
+      }
+      ProfileChips(model: model, profiles: model.profiles(on: account))
+    }
+    .padding(12)
+    .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)))
+  }
+}
+
+struct UsageBar: View {
+  let label: String
+  let window: UsageReading.Window
+  let color: Color
+
+  var body: some View {
+    GridRow {
+      Text(label).foregroundStyle(.secondary).font(.caption).frame(width: 44, alignment: .leading)
+      GeometryReader { geometry in
+        ZStack(alignment: .leading) {
+          Capsule().fill(Color.primary.opacity(0.08))
+          Capsule().fill(Format.tint(window.percent, base: color))
+            .frame(width: max(4, geometry.size.width * min(window.percent, 100) / 100))
+        }
+      }
+      .frame(height: 6)
+      Text(String(format: "%.0f%%", window.percent)).monospacedDigit().font(.caption)
+        .frame(width: 36, alignment: .trailing)
+    }
+  }
+}
+
+/// One plain line: when the limit is hit at this pace, else when the week resets.
+struct PaceLine: View {
+  let reading: UsageReading
+  let samples: [Pace.Sample]
+  let now: Date
+
+  var body: some View {
+    let fiveHour = reading.fiveHour.map { Pace.fiveHour($0, samples: samples, now: now) } ?? .unknown
+    let weekly = reading.weekly.map { Pace.weekly($0, now: now) } ?? .unknown
+    if case .limitAt(let at) = fiveHour {
+      Text(at <= now ? "5-hour limit reached" : "5-hour limit \(Format.until(at, now: now)) at this pace")
+        .foregroundStyle(.orange).font(.caption)
+    } else if case .limitAt(let at) = weekly {
+      Text(at <= now ? "Weekly limit reached" : "Weekly limit \(Format.until(at, now: now)) at this pace")
+        .foregroundStyle(.orange).font(.caption)
+    } else if let resets = reading.weekly?.resetsAt {
+      Text("Week resets \(Format.until(resets, now: now))" + (weekly == .onPace ? " · on pace" : ""))
+        .foregroundStyle(.secondary).font(.caption)
+    }
+  }
+}
+
+struct ProfileChips: View {
+  @ObservedObject var model: AppModel
+  let profiles: [Profile]
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      ForEach(profiles) { profile in
+        let status = model.statuses[profile.id]
+        HStack(spacing: 6) {
+          Text(profile.name).foregroundStyle(.secondary).font(.caption)
+          if profile.code != nil {
+            Chip(icon: "terminal", text: "Code", status: status?.code, kind: status?.loginKind, model: model)
+          }
+          if profile.desktop != nil {
+            Chip(icon: "macwindow", text: "Desktop", status: status?.desktop, kind: nil, model: model)
+          }
+        }
+      }
+    }
+  }
+}
+
+struct Chip: View {
+  let icon: String
+  let text: String
+  let status: HalfStatus?
+  let kind: LoginKind?
+  let model: AppModel
+
+  var body: some View {
+    let warn = status?.isWarning == true
+    let neutral = status == nil || status == .notChecked || kind == .apiKey || kind == .cloudProvider
+    let tint: Color = warn ? .orange : neutral ? .secondary : .green
+    Label(text, systemImage: icon)
+      .font(.caption)
+      .padding(.horizontal, 7)
+      .padding(.vertical, 2)
+      .foregroundStyle(tint)
+      .background(Capsule().fill(tint.opacity(0.12)))
+      .help(Format.describe(status, kind: kind, label: model.label))
+  }
+}
+
+struct QuietAccountRow: View {
+  @ObservedObject var model: AppModel
+  let account: AccountID
+  let actions: PopoverActions
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 8) {
+        Circle().strokeBorder(Color.secondary, lineWidth: 1).frame(width: 8, height: 8)
+        Text(model.label(account))
+        Text(model.canPoll(account) ? "usage off" : "no usage for this login").foregroundStyle(.secondary)
+          .font(.caption)
+        Spacer()
+        Menu {
+          Button("Rename…") { actions.rename(account) }
+        } label: {
+          Image(systemName: "ellipsis")
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        if model.canPoll(account) {
+          Button("Turn on") { actions.turnOnPolling(account) }.controlSize(.small)
+        }
+      }
+      ProfileChips(model: model, profiles: model.profiles(on: account))
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
+    .overlay(
+      RoundedRectangle(cornerRadius: 10).strokeBorder(
+        Color.primary.opacity(0.15), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+  }
+}
+
+struct QuietProfilesRow: View {
+  @ObservedObject var model: AppModel
+  let profiles: [Profile]
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text("No expected account").foregroundStyle(.secondary).font(.caption)
+      ProfileChips(model: model, profiles: profiles)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
+  }
+}
+
+struct WarningBanner: View {
+  @ObservedObject var model: AppModel
+  let warning: AccountWarning
+
+  var body: some View {
+    let name = model.profiles.first { $0.id == warning.profileID }?.name ?? "Profile"
+    let text = warning.message(profileName: name, label: model.label)
+    VStack(alignment: .leading, spacing: 6) {
+      Banner(icon: "exclamationmark.triangle.fill", title: text.title, detail: text.fix)
+      HStack(spacing: 6) {
+        if case .mismatch(let actual) = warning.status {
+          Button("Re-pin to \(model.label(actual))") { model.rePin(warning.profileID, to: actual) }
+        }
+        Button("Dismiss") { model.acknowledge(warning) }
+      }
+      .controlSize(.small)
+      .padding(.leading, 26)
+    }
+    .padding(10)
+    .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.12)))
+  }
+}
+
+struct Banner: View {
+  let icon: String
+  let title: String
+  let detail: String
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 8) {
+      Image(systemName: icon).foregroundStyle(.orange).frame(width: 18)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title).fontWeight(.medium)
+        if !detail.isEmpty { Text(detail).foregroundStyle(.secondary).font(.caption) }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
+
+struct EmptyProfiles: View {
+  let discover: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text("Set up your profiles").fontWeight(.semibold)
+      Text("crab-mon looks for your Claude Code and Claude Desktop sign-ins and proposes a profile for each.")
+        .foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: false, vertical: true)
+      Button("Find profiles", action: discover).controlSize(.small)
+    }
+    .padding(.vertical, 6)
+  }
+}
+
+// MARK: System
+
+struct SystemTab: View {
+  @State private var previous = HostSampler.cpuTicks()
+  @State private var cpu: Double?
+  @State private var memory: MemoryPages?
+
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 2)) { context in
+      VStack(alignment: .leading, spacing: 10) {
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+          UsageBar(label: "CPU", window: .init(percent: cpu ?? 0, resetsAt: nil), color: .accentColor)
+          if let memory {
+            UsageBar(
+              label: "Memory",
+              window: .init(
+                percent: memory.percentUsed(totalBytes: HostSampler.physicalMemory), resetsAt: nil),
+              color: .accentColor)
+          }
+        }
+        if let memory {
+          let used =
+            Double((memory.active + memory.wired + memory.compressed) * memory.pageSize) / 1_073_741_824
+          Text(
+            String(
+              format: "%.1f of %.0f GB memory used", used, Double(HostSampler.physicalMemory) / 1_073_741_824)
+          )
+          .foregroundStyle(.secondary).font(.caption)
+        }
+      }
+      .onChange(of: context.date) { sample() }
+      .onAppear { sample() }
+    }
+  }
+
+  private func sample() {
+    if let ticks = HostSampler.cpuTicks() {
+      if let previous { cpu = CPUTicks.percentBusy(from: previous, to: ticks) }
+      previous = ticks
+    }
+    memory = HostSampler.memoryPages()
+  }
+}
+
+// MARK: Styles and formatting
+
+struct TabButtonStyle: ButtonStyle {
+  let selected: Bool
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .fontWeight(selected ? .semibold : .regular)
+      .foregroundStyle(selected ? .primary : .secondary)
+      .padding(.horizontal, 10)
+      .padding(.vertical, 4)
+      .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.primary.opacity(0.08) : .clear))
+      .contentShape(Rectangle())
+  }
+}
+
+struct FooterButtonStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.caption)
+      .foregroundStyle(configuration.isPressed ? .primary : .secondary)
+      .contentShape(Rectangle())
+  }
+}
+
+enum Format {
+  static let staleAfter: TimeInterval = 10 * 60
+
+  static func isStale(_ reading: UsageReading, now: Date) -> Bool {
+    now.timeIntervalSince(reading.fetchedAt) > staleAfter
+  }
+
+  /// The bar keeps the account's color until 80%, then turns amber, and red from 95%.
+  static func tint(_ percent: Double, base: Color) -> Color {
+    percent >= 95 ? .red : percent >= 80 ? .orange : base
+  }
+
+  static func ago(_ date: Date, now: Date) -> String {
+    let seconds = now.timeIntervalSince(date)
+    if seconds < 60 { return "just now" }
+    return short(seconds) + " ago"
+  }
+
+  static func until(_ date: Date, now: Date) -> String { "in " + short(date.timeIntervalSince(now)) }
+
+  static func short(_ interval: TimeInterval) -> String {
+    let minutes = Int(max(interval, 60) / 60)
+    if minutes < 60 { return "\(minutes) min" }
+    let hours = minutes / 60
+    if hours < 48 {
+      return minutes % 60 == 0 || hours >= 10 ? "\(hours) h" : "\(hours) h \(minutes % 60) min"
+    }
+    return "\(hours / 24) d"
+  }
+
+  static func describe(_ status: HalfStatus?, kind: LoginKind?, label: (AccountID) -> String) -> String {
+    switch kind {
+    case .apiKey: return "API key: no usage or account check"
+    case .cloudProvider: return "Cloud provider: no usage or account check"
+    default: break
+    }
+    switch status {
+    case .none: return "Checking…"
+    case .matches: return "On the expected account"
+    case .mismatch(let id): return "On \(label(id)), not the expected account"
+    case .signedOut: return "Signed out"
+    case .missing: return "Folder missing"
+    case .noExpectedAccount(let id):
+      return id.map { "On \(label($0)); no expected account set" } ?? "No expected account"
+    case .sharedWithDesktop: return "Shared with Desktop while its sessions run"
+    case .notChecked: return "Not checked"
+    }
+  }
+}
