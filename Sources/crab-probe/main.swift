@@ -304,3 +304,35 @@ if let flag = CommandLine.arguments.firstIndex(of: "--watch"), flag + 1 < Comman
   if !unknown.isEmpty { print("  unknown: \(unknown)") }
   print("  live children after: \(ProcessRunner.liveChildren.count)")
 }
+
+// L. Listening ports (W7): libproc against `lsof -iTCP -sTCP:LISTEN` for the current user.
+// Prints counts, ports and process names only.
+print("\n## L. Listening ports")
+do {
+  var start = Date()
+  let work = WorkScanner.scan(worktrees: [])
+  print(
+    "  pass: \(Int(Date().timeIntervalSince(start) * 1000)) ms, \(work.listeners.count) sockets, \(work.ports.count) ports"
+  )
+  start = Date()
+  let lsof = ProcessRunner.run(
+    "/usr/sbin/lsof", ["-nP", "-a", "-u", String(getuid()), "-iTCP", "-sTCP:LISTEN", "-F", "pn"], timeout: 30)
+  print("  lsof: \(Int(Date().timeIntervalSince(start) * 1000)) ms, outcome \(lsof.outcome)")
+  var expected: Set<String> = []
+  var pid = ""
+  for line in String(decoding: lsof.stdout, as: UTF8.self).split(separator: "\n") {
+    if line.hasPrefix("p") { pid = String(line.dropFirst()) }
+    if line.hasPrefix("n"), let port = line.split(separator: ":").last { expected.insert("\(pid)/\(port)") }
+  }
+  let ours = Set(work.listeners.map { "\($0.pid)/\($0.port)" })
+  print("  pid/port pairs: libproc \(ours.count), lsof \(expected.count), equal: \(ours == expected)")
+  let missing = expected.subtracting(ours).sorted()
+  let extra = ours.subtracting(expected).sorted()
+  if !missing.isEmpty { print("  only in lsof: \(missing)") }
+  if !extra.isEmpty { print("  only in libproc: \(extra)") }
+  for listener in work.ports.prefix(40) {
+    print(
+      "    :\(listener.port) \(work.entry(listener.pid)?.name ?? "?")\(listener.isLoopback ? "" : " (all interfaces)")"
+    )
+  }
+}

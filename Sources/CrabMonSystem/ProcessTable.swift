@@ -15,7 +15,8 @@ public struct RunningProcess: Sendable {
 
 public enum ProcessTable {
   /// Processes owned by the current uid (brief nit rob-4-19).
-  public static func currentUser() -> [RunningProcess] {
+  /// `details: false` skips the executable path and argv, for passes that need only pids.
+  public static func currentUser(details: Bool = true) -> [RunningProcess] {
     var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_UID, Int32(getuid())]
     var size = 0
     guard sysctl(&mib, 4, nil, &size, nil, 0) == 0 else { return [] }
@@ -32,8 +33,14 @@ public enum ProcessTable {
       return RunningProcess(
         pid: pid, parentPID: kp.kp_eproc.e_ppid,
         startTime: Date(timeIntervalSince1970: Double(start.tv_sec) + Double(start.tv_usec) / 1e6),
-        name: name, executablePath: executablePath(pid), args: arguments(pid))
+        name: name, executablePath: details ? executablePath(pid) : nil, args: details ? arguments(pid) : nil)
     }
+  }
+
+  public static func name(_ pid: pid_t) -> String? {
+    var buffer = [CChar](repeating: 0, count: 256)
+    let length = proc_name(pid, &buffer, UInt32(buffer.count))
+    return length > 0 ? String(cString: buffer) : nil
   }
 
   public static func executablePath(_ pid: pid_t) -> String? {
