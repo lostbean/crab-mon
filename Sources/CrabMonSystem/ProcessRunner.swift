@@ -10,6 +10,19 @@ public enum ProcessRunner {
     case signaled(Int32)
     case timedOut
     case spawnFailed(Int32)
+    case cancelled
+  }
+
+  /// Cancels runs that carry it: their process group is killed at the next 5 ms check
+  /// (brief §5, Isolation: killed on popover close or quit).
+  public final class CancelToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+
+    public init() {}
+
+    public func cancel() { lock.withLock { flag = true } }
+    public var isCancelled: Bool { lock.withLock { flag } }
   }
 
   public struct Result: Sendable {
@@ -25,7 +38,14 @@ public enum ProcessRunner {
   /// Children spawned and not yet reaped, for Diagnostics; empty between runs (zero leaked children).
   public static var liveChildren: [pid_t] { liveLock.withLock { live.sorted() } }
 
-  public static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) -> Result {
+  /// `environment` replaces the child's whole environment; the default is a bare PATH.
+  public static func run(
+    _ executable: String, _ arguments: [String], timeout: TimeInterval,
+    environment: [String: String] = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"], cancel: CancelToken? = nil
+  ) -> Result {
+    if cancel?.isCancelled == true {
+      return Result(outcome: .cancelled, stdout: Data(), stderr: Data(), elapsed: 0)
+    }
     let start = Date()
     var outPipe: [Int32] = [0, 0]
     var errPipe: [Int32] = [0, 0]
@@ -51,7 +71,8 @@ public enum ProcessRunner {
 
     let argv = ([executable] + arguments).map { strdup($0) } + [nil]
     defer { for pointer in argv { free(pointer) } }
-    let envp: [UnsafeMutablePointer<CChar>?] = [strdup("PATH=/usr/bin:/bin:/usr/sbin:/sbin"), nil]
+    let envp: [UnsafeMutablePointer<CChar>?] =
+      environment.sorted { $0.key < $1.key }.map { strdup("\($0.key)=\($0.value)") } + [nil]
     defer { for pointer in envp { free(pointer) } }
 
     var pid: pid_t = 0
@@ -92,6 +113,10 @@ public enum ProcessRunner {
         killpg(pid, SIGKILL)
         _ = waitpid(pid, &status, 0)
         outcome = .timedOut
+      } else if cancel?.isCancelled == true {
+        killpg(pid, SIGKILL)
+        _ = waitpid(pid, &status, 0)
+        outcome = .cancelled
       } else {
         usleep(5_000)
       }

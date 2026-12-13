@@ -240,3 +240,67 @@ do {
   print("  no profile: \(map.sessions.filter { $0.profileID == nil }.count)")
   print("  unmapped processes: \(map.unmapped)")
 }
+
+// K. Watched checkouts (W6): `crab-probe --watch <folder> --depth <n>`. Finds checkouts, then
+// checks each main worktree's status against `git status --porcelain`. Prints counts and folder
+// names only.
+if let flag = CommandLine.arguments.firstIndex(of: "--watch"), flag + 1 < CommandLine.arguments.count {
+  print("\n## K. Watched checkouts")
+  let folder = CommandLine.arguments[flag + 1]
+  let depth =
+    CommandLine.arguments.firstIndex(of: "--depth").flatMap { Int(CommandLine.arguments[$0 + 1]) } ?? 1
+  guard let reader = GitReader.locate(configured: nil) else {
+    print("  git: not found")
+    exit(0)
+  }
+  print("  git: \(reader.version) at \(reader.git)")
+  var start = Date()
+  let found = CheckoutFinder.find([WatchedFolder(path: folder, depth: depth)], reader: reader)
+  print(
+    "  find: \(found.checkouts.count) checkouts, \(found.problems.count) refused, \(Int(Date().timeIntervalSince(start) * 1000)) ms"
+  )
+  for (path, problem) in found.problems.sorted(by: { $0.key < $1.key }) {
+    print("    refused \((path as NSString).lastPathComponent): \(problem.label)")
+  }
+  start = Date()
+  var worktrees = 0
+  var branches = 0
+  for checkout in found.checkouts {
+    if case .success(let list) = reader.worktrees(checkout.path) { worktrees += list.count }
+    if case .success(let list) = reader.branches(checkout.path) { branches += list.count }
+  }
+  print(
+    "  lists: \(worktrees) worktrees, \(branches) branches, \(Int(Date().timeIntervalSince(start) * 1000)) ms"
+  )
+
+  let targets = found.checkouts.filter { !$0.bare }
+  let results = UnsafeMutableBufferPointer<Result<GitStatus, GitProblem>?>.allocate(capacity: targets.count)
+  results.initialize(repeating: nil)
+  start = Date()
+  DispatchQueue.concurrentPerform(iterations: targets.count) { i in
+    results[i] = reader.status(targets[i].path, cancel: nil)
+  }
+  print("  status, 4 at a time: \(Int(Date().timeIntervalSince(start) * 1000)) ms for \(targets.count)")
+  var matched = 0
+  var mismatched: [String] = []
+  var unknown: [String: Int] = [:]
+  for (i, checkout) in targets.enumerated() {
+    guard case .success(let status) = results[i] else {
+      if case .failure(let problem) = results[i] { unknown[problem.label, default: 0] += 1 }
+      continue
+    }
+    let reference = ProcessRunner.run(
+      reader.git, ["-C", checkout.path, "--no-optional-locks", "status", "--porcelain"], timeout: 30,
+      environment: Git.environment(home: home))
+    let lines = String(decoding: reference.stdout, as: UTF8.self).split(separator: "\n").count
+    if lines == status.changedPaths {
+      matched += 1
+    } else {
+      mismatched.append("\(checkout.name) \(status.changedPaths)≠\(lines)")
+    }
+  }
+  print("  matches git status: \(matched)/\(targets.count)")
+  if !mismatched.isEmpty { print("  mismatched: \(mismatched.joined(separator: ", "))") }
+  if !unknown.isEmpty { print("  unknown: \(unknown)") }
+  print("  live children after: \(ProcessRunner.liveChildren.count)")
+}
