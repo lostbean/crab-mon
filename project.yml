@@ -1,0 +1,37 @@
+name: CrabMon
+options:
+  bundleIdPrefix: io.github.lostbean
+  deploymentTarget:
+    macOS: "14.0"
+packages:
+  CrabMon:
+    path: .
+targets:
+  CrabMon:
+    type: application
+    platform: macOS
+    sources: [App/Sources]
+    dependencies:
+      - package: CrabMon
+        product: CrabMonCore
+      - package: CrabMon
+        product: CrabMonSystem
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleName: crab-mon
+        CFBundleDisplayName: crab-mon
+        LSUIElement: true
+        LSMinimumSystemVersion: "14.0"
+        CFBundleShortVersionString: "0.0.1"
+        CFBundleVersion: "1"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.lostbean.crab-mon
+        PRODUCT_NAME: CrabMon
+        SWIFT_VERSION: "6.0"
+        ARCHS: "$(ARCHS_STANDARD)"
+        ONLY_ACTIVE_ARCH: "NO"
+        ENABLE_HARDENED_RUNTIME: "YES"
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual

@@ -1,0 +1,105 @@
+import Darwin
+import Foundation
+
+/// Runs a child process in its own process group with a deadline (brief §4, Isolation).
+/// On timeout the whole group is killed, so grandchildren never outlive the deadline.
+/// Output is kept in memory only; callers decide what to keep.
+public enum ProcessRunner {
+  public enum Outcome: Equatable, Sendable {
+    case exited(Int32)
+    case signaled(Int32)
+    case timedOut
+    case spawnFailed(Int32)
+  }
+
+  public struct Result: Sendable {
+    public let outcome: Outcome
+    public let stdout: Data
+    public let stderr: Data
+    public let elapsed: TimeInterval
+  }
+
+  public static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) -> Result {
+    let start = Date()
+    var outPipe: [Int32] = [0, 0]
+    var errPipe: [Int32] = [0, 0]
+    guard pipe(&outPipe) == 0, pipe(&errPipe) == 0 else {
+      return Result(outcome: .spawnFailed(errno), stdout: Data(), stderr: Data(), elapsed: 0)
+    }
+
+    var actions: posix_spawn_file_actions_t?
+    posix_spawn_file_actions_init(&actions)
+    defer { posix_spawn_file_actions_destroy(&actions) }
+    posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+    posix_spawn_file_actions_adddup2(&actions, outPipe[1], 1)
+    posix_spawn_file_actions_adddup2(&actions, errPipe[1], 2)
+    for fd in [outPipe[0], outPipe[1], errPipe[0], errPipe[1]] {
+      posix_spawn_file_actions_addclose(&actions, fd)
+    }
+
+    var attributes: posix_spawnattr_t?
+    posix_spawnattr_init(&attributes)
+    defer { posix_spawnattr_destroy(&attributes) }
+    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
+    posix_spawnattr_setpgroup(&attributes, 0)
+
+    let argv = ([executable] + arguments).map { strdup($0) } + [nil]
+    defer { for pointer in argv { free(pointer) } }
+    let envp: [UnsafeMutablePointer<CChar>?] = [strdup("PATH=/usr/bin:/bin:/usr/sbin:/sbin"), nil]
+    defer { for pointer in envp { free(pointer) } }
+
+    var pid: pid_t = 0
+    let spawnError = posix_spawn(&pid, executable, &actions, &attributes, argv, envp)
+    close(outPipe[1])
+    close(errPipe[1])
+    guard spawnError == 0 else {
+      close(outPipe[0])
+      close(errPipe[0])
+      return Result(outcome: .spawnFailed(spawnError), stdout: Data(), stderr: Data(), elapsed: 0)
+    }
+
+    let stdoutBox = DataBox()
+    let stderrBox = DataBox()
+    let readers = DispatchGroup()
+    for (fd, box) in [(outPipe[0], stdoutBox), (errPipe[0], stderrBox)] {
+      readers.enter()
+      DispatchQueue.global(qos: .utility).async {
+        box.data = FileHandle(fileDescriptor: fd, closeOnDealloc: true).readDataToEndOfFile()
+        readers.leave()
+      }
+    }
+
+    var status: Int32 = 0
+    var outcome: Outcome?
+    let deadline = start.addingTimeInterval(timeout)
+    while outcome == nil {
+      let waited = waitpid(pid, &status, WNOHANG)
+      if waited == pid {
+        outcome = decode(status)
+      } else if waited < 0 && errno != EINTR {
+        outcome = .spawnFailed(errno)
+      } else if Date() >= deadline {
+        killpg(pid, SIGKILL)
+        _ = waitpid(pid, &status, 0)
+        outcome = .timedOut
+      } else {
+        usleep(5_000)
+      }
+    }
+    // Kill anything left in the group (grandchildren holding the pipes open), then drain.
+    killpg(pid, SIGKILL)
+    _ = readers.wait(timeout: .now() + 1)
+    return Result(
+      outcome: outcome ?? .timedOut, stdout: stdoutBox.data, stderr: stderrBox.data,
+      elapsed: Date().timeIntervalSince(start))
+  }
+
+  private static func decode(_ status: Int32) -> Outcome {
+    let signal = status & 0x7f
+    return signal == 0 ? .exited((status >> 8) & 0xff) : .signaled(signal)
+  }
+}
+
+private final class DataBox: @unchecked Sendable {
+  var data = Data()
+}
