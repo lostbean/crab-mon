@@ -66,15 +66,17 @@ It stays within a measured resource budget. If it works, multi-account users sto
 ### Platform
 
 - macOS 14 or later, universal binary (arm64 and x86_64).
-- Swift, AppKit, three `NSStatusItem`s with `NSPopover` hosting SwiftUI.
+- Swift, AppKit, two `NSStatusItem`s with `NSPopover` hosting SwiftUI.
 - Unsandboxed.
 - The bundle id and release signing team are fixed for the app's life.
 
 ### Distribution
 
 - A public source repo (`lostbean/crab-mon` on GitHub) that builds with Xcode.
-- A Developer ID signed, notarized release on GitHub Releases.
-- Updates through Sparkle 2 with EdDSA-signed appcasts. Checking for updates is opt-in, and the updater is off in source builds.
+- A Developer ID signed, notarized release on GitHub Releases. Pushing a `v*` tag runs the release workflow, which calls `scripts/release.sh`. The script builds a universal app with the hardened runtime and a timestamped signature, notarizes and staples it, and writes the appcast. It runs the same way on a Mac that has the identity. Without notary credentials or a Sparkle key it skips those steps and says so.
+- Source builds are ad-hoc signed without the hardened runtime: under it, library validation refuses the ad-hoc signed Sparkle.framework and the app does not launch.
+- Updates through Sparkle 2 (2.11.0) with EdDSA-signed appcasts. The appcast is an asset of the latest release, so the feed URL is fixed. Checking for updates is opt-in, and the updater is off in source builds: their Info.plist carries no feed URL or public key, so it never starts.
+- The release workflow's secrets: the Developer ID certificate and its password, an App Store Connect API key for notarization, and the Sparkle private key. Its variables: the team ID and the Sparkle public key.
 - A Homebrew cask later.
 
 ### Usage source and the terms risk
@@ -182,7 +184,7 @@ Each state shows one line of next step and a link to Diagnostics.
 - git readers run against generated repos (reftable, submodules, sparse, bare, linked worktree, dubious ownership);
 - discovery runs against a fake Claude install tree;
 - the parsers are fuzzed;
-- a nightly job runs the contract fixtures against the latest Claude Code, native and npm.
+- a nightly job installs the latest Claude Code, native and npm, starts it signed out in an empty config dir (`claude mcp serve`), and checks with `crab-probe --contract-pid` that crab-mon still recognizes the process: its install-layout rule and its process kind.
 
 ### First build task (2-day time box; done, results in `probe-findings.md`)
 
@@ -264,7 +266,7 @@ These are guesses:
 
 - From each config dir's `sessions/<pid>.json`, kept only while the PID is alive and its `procStart` matches.
 - Embedded sessions are mapped by process ancestry to their Desktop main process, then to its data dir.
-- Claude processes with no session file are counted as "unmapped" by an ordered rule list. The rules match on the exe glob, the argv[0] basename and the argv[1] glob.
+- Claude processes with no session file are counted as "unmapped" by an ordered rule list. The rules match on the exe glob, the argv[0] basename and the argv[1] glob. npm releases from late 2026 ship a native binary at `@anthropic-ai/claude-code/bin/` instead of running node on a script; both layouts count as npm.
 - Only the current uid's processes are considered. No environment is read.
 
 ### Watched checkouts
@@ -283,17 +285,18 @@ These are guesses:
 
 ### Processes and ports
 
-- Processes whose cwd is inside a watched worktree are grouped as `claude`, `node`, `beam.smp`, other, by the executable's name; node running the claude-code package counts as `claude`. The count comes from a 60 s pass that runs only while checkouts are watched, reads each process's cwd through libproc, and reads argv only for processes inside a worktree.
+- Processes whose cwd is inside a watched worktree are grouped as `claude`, `node`, `beam.smp`, other, by the executable's name or argv[0]'s basename: the native install names its binary after the version. node running the claude-code package counts as `claude`. The count comes from a 60 s pass that runs only while checkouts are watched, reads each process's cwd through libproc, and reads argv only for processes inside a worktree.
 - Ports: the user's own listening TCP sockets via libproc, on tab open and on refresh. There is no count of other owners.
 - The Ports tab groups listeners by worktree, then by process. Worktrees with fixed ports come first, processes outside every worktree last. Ports in the dynamic range (49152–65535) are counted, not listed, and processes holding only those fold into one line per group: on the author's machine one BEAM node held over 1,400. A port reachable from other machines is marked; clicking a port opens `http://localhost:<port>`.
 
 ### UI
 
-- Three toggleable status items:
-  1. Usage: the weekly % per opted-in account, frontmost highlighted, "off" when polling is off.
-  2. Resources: CPU and memory.
-  3. Work: active worktrees, active branches and processes running inside them, as `worktrees·branches·processes`. It shows while a folder is watched; clicking it opens the dropdown on Projects.
-- Hidden items on notched displays are detected. crab-mon offers to merge them, or opt-in notifications for warnings.
+- Two status items:
+  1. Usage: the weekly % per opted-in account, frontmost highlighted, "off" when polling is off; then CPU and memory, while that setting is on. One item rather than two was the author's call in W8. The CPU and memory text is drawn by its own layer at the item's trailing end, so its 5 s updates never relayout the menu bar.
+  2. Work: active worktrees, active branches and processes running inside them, as `worktrees·branches·processes`. It shows while a folder is watched; clicking it opens the dropdown on Projects.
+- Hidden items on notched displays are detected by geometry, not window occlusion: an item is hidden when it has no window, lies off its screen, or starts left of the menu bar area right of the notch. The check runs a few seconds after an item appears or goes, when the screens change, and when the popover opens; it does not poll.
+- While an item is hidden, the Accounts tab shows a banner offering to merge the items into one, or opt-in notifications for warnings. If the Usage item itself is hidden, the popover can't be reached, so an alert makes the same offer once per launch. Dismissing either stops the offer for good. Merging folds the Work counts into the Usage item.
+- Warning notifications post each open warning once per launch.
 - The Usage item shows a colored dot and the weekly % per opted-in account, amber from 80% and red from 95%, dimmed when stale or failing, with ⚠︎ while a warning is open.
 - The dropdown is a popover (W3), not a native menu:
   - open warnings come first, as banners with their fix and Re-pin and Dismiss buttons;
@@ -301,14 +304,14 @@ These are guesses:
   - an account with polling off is one dashed row with a Turn on button;
   - accounts have user names; two accounts with one name are told apart by their ID's last 4 characters.
 - Dropdown tabs: Accounts, Projects, Ports, System, Diagnostics. A tab appears once its wave is built. A problem line links to Diagnostics; while offline, a banner says figures resume when the network is back.
-- Settings is a closed list, in the System tab: the idle fetch interval, whether the CPU and memory item and the Work item show, the active window in days, and the git path. Watched folders are edited in the Projects tab.
+- Settings is a closed list, in the System tab: the idle fetch interval, whether CPU and memory and the Work item show, the active window in days, the git path, merging the items into one, warning notifications, and, in release builds, daily update checks with a Check now button. Watched folders are edited in the Projects tab.
 - First run: discovery, then confirm, then add watched folders.
 - "Active" means changed within 7 days, adjustable.
 
 ### Reliability
 
 - Safe mode after 2 launches in a row that ended within 30 s without a clean quit. Safe mode runs no source and shows one item that says why, with Copy diagnostics and Start normally. `launches.json` keeps the last 10 launches.
-- Versioned settings in `settings.json`, backed up to `backups/` before each migration (version 1 was `profiles.json`; version 3 adds watched folders). A newer or unreadable file is refused and left untouched.
+- Versioned settings in `settings.json`, backed up to `backups/` before each migration (version 1 was `profiles.json`; version 3 adds watched folders; version 4 adds merging, notifications and update checks, all off). A newer or unreadable file is refused and left untouched.
 - Each source runs on its own queue. A pass running past 10 s marks the source timed out, and no second pass starts until it returns.
 - Child processes run in their own process group, are killed as a group at their timeout, and are counted while alive; Diagnostics shows any still alive.
 - Parsers never crash on external data.
@@ -356,7 +359,7 @@ The report is redacted: the home folder shows as `~`, account IDs as short hashe
 - **The Mac App Store:** the sandbox forbids reading other processes and other apps' files, and spawning `security`.
 - **Polling on by default:** a terms risk the user hasn't chosen.
 - **A go/no-go gate before part 2 (contested):** the user wants it all built.
-- **A combined single status item:** the whole app would vanish on a notched display. Mitigated by occlusion detection instead.
+- **A combined single status item by default:** the whole app would vanish on a notched display. Mitigated by occlusion detection instead; merging stays a setting. (Usage with CPU and memory in one item, the author's call in W8, still leaves the Work item apart.)
 - **A per-process "language servers" group:** a name list that rots.
 
 ## 7. Open questions

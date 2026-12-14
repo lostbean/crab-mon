@@ -143,6 +143,46 @@ final class AppModel: ObservableObject {
     }
   }
 
+  /// One status item instead of three (brief §5, UI: hidden items on notched displays).
+  var mergeItems: Bool {
+    get { file.mergeItems }
+    set {
+      file.mergeItems = newValue
+      save()
+      notify()
+    }
+  }
+
+  var notifyWarnings: Bool {
+    get { file.notifyWarnings }
+    set {
+      file.notifyWarnings = newValue
+      save()
+      notify()
+    }
+  }
+
+  var checkForUpdates: Bool {
+    get { file.checkForUpdates }
+    set {
+      file.checkForUpdates = newValue
+      save()
+      notify()
+    }
+  }
+
+  var notchOfferDismissed: Bool {
+    get { file.notchOfferDismissed }
+    set {
+      file.notchOfferDismissed = newValue
+      save()
+      notify()
+    }
+  }
+
+  /// How many of crab-mon's status items the menu bar hides, from the last check.
+  @Published var hiddenItems = 0
+
   var showResourcesItem: Bool {
     get { file.showResourcesItem }
     set {

@@ -113,6 +113,16 @@ import Testing
     #expect(store.load() == .loaded(file))
   }
 
+  @Test func versionThreeGetsTheReleaseSwitchesOff() throws {
+    let v3 = #"{"version":3,"profiles":[],"watchedFolders":[],"activeDays":7,"showWorkItem":true}"#
+    guard case .success(let file) = SettingsFile.decode(Data(v3.utf8)) else {
+      Issue.record("v3 must decode")
+      return
+    }
+    #expect(file.version == 4)
+    #expect(!file.mergeItems && !file.notifyWarnings && !file.checkForUpdates && !file.notchOfferDismissed)
+  }
+
   @Test func newerFileIsLeftByteForByte() throws {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let newer = Data(#"{"version":9,"somethingNew":true}"#.utf8)

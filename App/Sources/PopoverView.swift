@@ -46,7 +46,9 @@ struct PopoverView: View {
           case .accounts: AccountsTab(model: model, actions: actions) { tab = .diagnostics }
           case .projects: ProjectsTab(projects: projects, model: model)
           case .ports: PortsTab(projects: projects)
-          case .system: SystemTab(model: model)
+          case .system:
+            SystemTab(model: model)
+            SettingsSection(model: model, updates: actions.updates)
           case .diagnostics: DiagnosticsTab(model: model, projects: projects)
           }
         }
@@ -82,6 +84,13 @@ struct PopoverActions {
   let profiles: () -> Void
   let turnOnPolling: (AccountID) -> Void
   let rename: (AccountID) -> Void
+  let updates: UpdateActions
+}
+
+/// "Check now", set once the updater exists; nil in builds that cannot update themselves.
+@MainActor
+final class UpdateActions {
+  var checkUpdates: (() -> Void)?
 }
 
 // MARK: Accounts
@@ -118,6 +127,9 @@ struct AccountsTab: View {
     if let problem = model.storeProblem {
       Banner(
         icon: "exclamationmark.triangle", title: problem, detail: "crab-mon is leaving the file as it is.")
+    }
+    if model.hiddenItems > 0, !model.notchOfferDismissed {
+      NotchBanner(model: model)
     }
     ForEach(model.openWarnings, id: \.key) { warning in
       WarningBanner(model: model, warning: warning)
@@ -398,6 +410,31 @@ struct WarningBanner: View {
   }
 }
 
+/// Some of crab-mon's items do not fit next to the notch (brief §5, UI).
+struct NotchBanner: View {
+  @ObservedObject var model: AppModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Banner(
+        icon: "rectangle.topthird.inset.filled",
+        title: model.hiddenItems == 1
+          ? "One crab-mon item is hidden by the notch"
+          : "\(model.hiddenItems) crab-mon items are hidden by the notch",
+        detail: "Merge them into this one, or get a notification when a warning opens.")
+      HStack(spacing: 6) {
+        if !model.mergeItems { Button("Merge into one item") { model.mergeItems = true } }
+        if !model.notifyWarnings { Button("Notify me of warnings") { model.notifyWarnings = true } }
+        Button("Dismiss") { model.notchOfferDismissed = true }
+      }
+      .controlSize(.small)
+      .padding(.leading, 26)
+    }
+    .padding(10)
+    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+  }
+}
+
 struct Banner: View {
   let icon: String
   let title: String
@@ -477,6 +514,7 @@ struct SystemTab: View {
 /// The closed list of settings (brief §5, UI).
 struct SettingsSection: View {
   @ObservedObject var model: AppModel
+  let updates: UpdateActions
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -507,6 +545,21 @@ struct SettingsSection: View {
           in: 1...90)
       }
       GitPathField(model: model)
+      Toggle(
+        "Merge into one menu bar item",
+        isOn: Binding(get: { model.mergeItems }, set: { model.mergeItems = $0 }))
+      Toggle(
+        "Notify me of warnings",
+        isOn: Binding(get: { model.notifyWarnings }, set: { model.notifyWarnings = $0 }))
+      if let check = updates.checkUpdates {
+        HStack {
+          Toggle(
+            "Check for updates daily",
+            isOn: Binding(get: { model.checkForUpdates }, set: { model.checkForUpdates = $0 }))
+          Spacer()
+          Button("Check now", action: check).controlSize(.small)
+        }
+      }
     }
   }
 }
