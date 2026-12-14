@@ -151,7 +151,7 @@ final class Switcher: ObservableObject {
   func openTerminal(_ profile: Profile) {
     problem = nil
     guard let code = profile.code else { return }
-    let folder = ProfileStore.defaultDirectory.appendingPathComponent("terminals", isDirectory: true)
+    let folder = SettingsStore.defaultDirectory.appendingPathComponent("terminals", isDirectory: true)
     let url = folder.appendingPathComponent(profile.id.uuidString + ".command")
     do {
       try FileManager.default.createDirectory(
@@ -169,8 +169,10 @@ final class Switcher: ObservableObject {
 
   private var registeredProfiles: [Profile] = []
 
+  /// Model changes arrive often (each source state, each poll); only a profile change re-matches.
   private func profilesChanged() {
-    if model.profiles != registeredProfiles { registerHotkeys() }
+    guard model.profiles != registeredProfiles else { return }
+    registerHotkeys()
     refresh()
   }
 

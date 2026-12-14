@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import CrabMonCore
 import CrabMonSystem
+import Network
 
 /// The app's state: profiles, their account status, and usage per opted-in account.
 /// Everything the status items show comes from here.
@@ -14,21 +15,38 @@ final class AppModel: ObservableObject {
   struct UsageState {
     var reading: UsageReading?
     var problem: SourceProblem?
-    var interval: TimeInterval = 5 * 60
+    var backoffSteps = 0
+    var due: DispatchWorkItem?
     /// 5-hour readings of the last hour, for the pace fit; cleared when the window resets.
     var fiveHourSamples: [Pace.Sample] = []
-    var timer: Timer?
     var inFlight = false
   }
 
-  private let store = ProfileStore()
+  private let store = SettingsStore()
   private let watcher = AccountWatcher()
   private let watchQueue = DispatchQueue(label: "crab-mon.account-watch", qos: .utility)
   private let client = UsageClient()
   private var tick: Timer?
+  private var sessionTick: Timer?
+  private let sessionQueue = DispatchQueue(label: "crab-mon.sessions", qos: .utility)
+  private let pathMonitor = NWPathMonitor()
+  private var wakeObserver: NSObjectProtocol?
+  /// Per-source start time of a pass still running, for the deadline (brief §5, Isolation).
+  private var running: [String: Date] = [:]
+  static let sourceDeadline: TimeInterval = 10
 
-  private(set) var file = ProfileFile()
-  /// Set when profiles.json exists but cannot be used; crab-mon then writes nothing to it.
+  /// Desktop main process per profile, from the switcher; used to map embedded sessions.
+  var desktopMains: () -> [UUID: Int32] = { [:] }
+  /// The profile in front, from the switcher; its account polls at the active rate.
+  var frontmostProfile: () -> UUID? = { nil }
+  @Published private(set) var sessions = SessionMap()
+  @Published private(set) var log = SourceLog()
+  @Published private(set) var offline = false
+  /// The default state file's account over time, for Diagnostics; last 20 changes.
+  private(set) var defaultAccountHistory: [(Date, AccountID?)] = []
+
+  private(set) var file = SettingsFile()
+  /// Set when the settings file exists but cannot be used; crab-mon then writes nothing to it.
   private(set) var storeProblem: String?
   private(set) var statuses: [UUID: AccountWatcher.ProfileStatus] = [:]
   private(set) var usage: [AccountID: UsageState] = [:]
@@ -43,6 +61,7 @@ final class AppModel: ObservableObject {
       migrateW2OptIn()
     case .unusable(let reason): storeProblem = reason
     }
+    record("settings", storeProblem ?? "ok")
     let tick = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.check() }
     }
@@ -50,7 +69,119 @@ final class AppModel: ObservableObject {
     RunLoop.main.add(tick, forMode: .common)
     self.tick = tick
     check()
+    let sessionTick = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { self?.scanSessions() }
+    }
+    sessionTick.tolerance = 10
+    RunLoop.main.add(sessionTick, forMode: .common)
+    self.sessionTick = sessionTick
+    scanSessions()
+    pathMonitor.pathUpdateHandler = { [weak self] path in
+      let online = path.status == .satisfied
+      Task { @MainActor in self?.networkChanged(online: online) }
+    }
+    pathMonitor.start(queue: DispatchQueue(label: "crab-mon.network", qos: .utility))
+    wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.rescheduleAllWithJitter() }
+    }
     for account in pollingAccounts { schedule(account, after: 0) }
+  }
+
+  /// Records a source state. Writing `log` fires objectWillChange even for no change, so the
+  /// same state is skipped here, keeping the steady 5 s tick from redrawing anything.
+  private func record(_ source: String, _ state: String) {
+    guard log.current(source) != state else { return }
+    log.record(source, state)
+  }
+
+  // MARK: Settings
+
+  var idlePollMinutes: Int {
+    get { file.idlePollMinutes }
+    set {
+      file.idlePollMinutes = min(
+        max(newValue, PollCadence.idleRange.lowerBound), PollCadence.idleRange.upperBound)
+      save()
+      for account in pollingAccounts { reschedule(account) }
+      notify()
+    }
+  }
+
+  var showResourcesItem: Bool {
+    get { file.showResourcesItem }
+    set {
+      file.showResourcesItem = newValue
+      save()
+      notify()
+    }
+  }
+
+  // MARK: Sources
+
+  /// Runs one pass of a source on its own queue. A pass still running past the deadline marks the
+  /// source timed out, and no new pass starts until it returns (brief §5, Isolation).
+  private func runSource<T: Sendable>(
+    _ name: String, on queue: DispatchQueue, _ work: @escaping @Sendable () -> T,
+    apply: @escaping @MainActor (T) -> Void
+  ) {
+    if let started = running[name] {
+      if Date().timeIntervalSince(started) > Self.sourceDeadline { record(name, "timed out") }
+      return
+    }
+    running[name] = Date()
+    queue.async {
+      let result = work()
+      Task { @MainActor [weak self] in
+        self?.running[name] = nil
+        apply(result)
+      }
+    }
+  }
+
+  private func scanSessions() {
+    let profiles = file.profiles
+    let home = NSHomeDirectory()
+    let mains = desktopMains()
+    let work: @Sendable () -> SessionMap = {
+      SessionScanner.scan(profiles: profiles, home: home, desktopMains: mains)
+    }
+    runSource("sessions", on: sessionQueue, work) { [weak self] map in
+      guard let self else { return }
+      self.record("sessions", "ok")
+      if map != self.sessions {
+        self.sessions = map
+        for account in self.pollingAccounts { self.reschedule(account) }
+        self.notify()
+      }
+    }
+  }
+
+  /// Polls at the active rate while the account has a live session or its profile is in front.
+  func isActive(_ account: AccountID) -> Bool {
+    let ids = Set(profiles(on: account).map(\.id))
+    if let front = frontmostProfile(), ids.contains(front) { return true }
+    return sessions.sessions.contains { $0.profileID.map(ids.contains) ?? false }
+  }
+
+  private func networkChanged(online: Bool) {
+    guard offline == online else { return }
+    offline = !online
+    record("network", online ? "online" : "offline")
+    if online {
+      rescheduleAllWithJitter()
+    } else {
+      for account in pollingAccounts {
+        usage[account]?.due?.cancel()
+        usage[account]?.problem = .offline
+      }
+    }
+    notify()
+  }
+
+  private func rescheduleAllWithJitter() {
+    for account in pollingAccounts { schedule(account, after: PollCadence.jitter(Double.random(in: 0...1))) }
   }
 
   // MARK: Profiles
@@ -144,13 +275,21 @@ final class AppModel: ObservableObject {
   private func check() {
     let profiles = file.profiles
     let watcher = watcher
-    watchQueue.async {
-      let result = watcher.check(profiles)
-      Task { @MainActor [weak self] in self?.apply(result) }
+    let work: @Sendable () -> [AccountWatcher.ProfileStatus] = { watcher.check(profiles) }
+    runSource("accounts", on: watchQueue, work) { [weak self] result in
+      self?.record("accounts", "ok")
+      self?.apply(result)
     }
   }
 
   private func apply(_ result: [AccountWatcher.ProfileStatus]) {
+    if let defaultProfile = profiles.first(where: { $0.code?.isDefault == true }),
+      let status = result.first(where: { $0.profileID == defaultProfile.id }),
+      defaultAccountHistory.last.map({ $0.1 != status.codeAccount }) ?? true
+    {
+      defaultAccountHistory.append((Date(), status.codeAccount))
+      if defaultAccountHistory.count > 20 { defaultAccountHistory.removeFirst() }
+    }
     let next = Dictionary(uniqueKeysWithValues: result.map { ($0.profileID, $0) })
     guard next != statuses else { return }
     statuses = next
@@ -159,7 +298,12 @@ final class AppModel: ObservableObject {
 
   private func save() {
     guard storeProblem == nil else { return }
-    do { try store.save(file) } catch { storeProblem = "profiles.json could not be written" }
+    do {
+      try store.save(file)
+    } catch {
+      storeProblem = "settings.json couldn't be written"
+      record("settings", "write failed")
+    }
   }
 
   // MARK: Usage
@@ -187,7 +331,7 @@ final class AppModel: ObservableObject {
     if on {
       schedule(account, after: 0)
     } else {
-      usage[account]?.timer?.invalidate()
+      usage[account]?.due?.cancel()
       usage[account] = nil
     }
     notify()
@@ -213,6 +357,11 @@ final class AppModel: ObservableObject {
 
   func poll(_ account: AccountID) {
     guard isPolling(account), usage[account]?.inFlight != true else { return }
+    guard !offline else {
+      usage[account, default: UsageState()].problem = .offline
+      notify()
+      return
+    }
     guard let code = codeHalf(for: account) else {
       finish(account, .failure(.noToken))
       return
@@ -248,30 +397,41 @@ final class AppModel: ObservableObject {
       }
       state.reading = reading
       state.problem = nil
-      state.interval = 5 * 60
+      state.backoffSteps = 0
     case .failure(let problem):
       state.problem = problem
-      if problem == .rateLimited || problem == .transient {
-        state.interval = min(state.interval * 2, 60 * 60)
-      }
+      if problem == .rateLimited || problem == .transient || problem == .timedOut { state.backoffSteps += 1 }
     }
     usage[account] = state
+    record("usage " + label(account), state.problem?.label ?? "ok")
     notify()
-    schedule(account, after: state.interval)
+    schedule(account, after: interval(account))
   }
 
+  private func interval(_ account: AccountID) -> TimeInterval {
+    PollCadence.interval(
+      isActive: isActive(account), idleMinutes: file.idlePollMinutes,
+      backoffSteps: usage[account]?.backoffSteps ?? 0)
+  }
+
+  /// Brings the next fetch forward when the account became active, or after a settings change.
+  private func reschedule(_ account: AccountID) {
+    guard let state = usage[account], !state.inFlight, let fetched = state.reading?.fetchedAt else { return }
+    let wait = max(0, fetched.addingTimeInterval(interval(account)).timeIntervalSinceNow)
+    schedule(account, after: wait)
+  }
+
+  /// Monotonic: DispatchTime runs on the uptime clock, so a wall-clock change can't fire a poll
+  /// early; after sleep, the wake handler reschedules with jitter (brief §5, Usage).
   private func schedule(_ account: AccountID, after delay: TimeInterval) {
-    usage[account]?.timer?.invalidate()
+    usage[account]?.due?.cancel()
     guard isPolling(account) else { return }
-    let timer = Timer(timeInterval: max(delay, 1), repeats: false) { [weak self] _ in
-      MainActor.assumeIsolated { self?.poll(account) }
-    }
-    timer.tolerance = 10
-    RunLoop.main.add(timer, forMode: .common)
-    usage[account, default: UsageState()].timer = timer
+    let item = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.poll(account) } }
+    DispatchQueue.main.asyncAfter(deadline: .now() + max(delay, 1), execute: item)
+    usage[account, default: UsageState()].due = item
   }
 
-  /// W2 kept the default profile's opt-in in UserDefaults; it moves to profiles.json here.
+  /// W2 kept the default profile's opt-in in UserDefaults; it moves to the settings file here.
   private func migrateW2OptIn() {
     let key = "usagePolling.defaultProfile"
     guard UserDefaults.standard.bool(forKey: key),

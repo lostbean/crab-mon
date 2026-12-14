@@ -296,15 +296,17 @@ These are guesses:
   - one card per account with polling on: 5-hour and weekly bars, one line saying when the limit is hit at this pace or when the week resets, the reading's age, any problem with its next step, and a Code and a Desktop chip per profile, amber when that half drifts;
   - an account with polling off is one dashed row with a Turn on button;
   - accounts have user names; two accounts with one name are told apart by their ID's last 4 characters.
-- Dropdown tabs: Accounts, Projects, Ports, System. A tab appears once its wave is built.
-- Settings is a closed list.
+- Dropdown tabs: Accounts, Projects, Ports, System, Diagnostics. A tab appears once its wave is built. A problem line links to Diagnostics; while offline, a banner says figures resume when the network is back.
+- Settings is a closed list, in the System tab: the idle fetch interval and whether the CPU and memory item shows.
 - First run: discovery, then confirm, then add watched folders.
 - "Active" means changed within 7 days, adjustable.
 
 ### Reliability
 
-- Safe mode after 2 launches that ended within 30 s.
-- Versioned settings, backed up before each migration. A newer schema is refused and left untouched.
+- Safe mode after 2 launches in a row that ended within 30 s without a clean quit. Safe mode runs no source and shows one item that says why, with Copy diagnostics and Start normally. `launches.json` keeps the last 10 launches.
+- Versioned settings in `settings.json`, backed up to `backups/` before each migration (version 1 was `profiles.json`). A newer or unreadable file is refused and left untouched.
+- Each source runs on its own queue. A pass running past 10 s marks the source timed out, and no second pass starts until it returns.
+- Child processes run in their own process group, are killed as a group at their timeout, and are counted while alive; Diagnostics shows any still alive.
 - Parsers never crash on external data.
 
 ### Diagnostics
@@ -315,8 +317,10 @@ These are guesses:
 - the default state file's account history;
 - orphan items;
 - live child processes;
-- crab-mon's own CPU, RSS and wakeups;
-- versions: app, macOS, architecture, locale, signing team, git, Claude per install method, Desktop.
+- crab-mon's own CPU time, memory footprint and wakeups;
+- versions: app, macOS, architecture, locale, signing team, git (from W6), Desktop's path and version, and Claude Code's version from live sessions, split into CLI and in Desktop.
+
+The report is redacted: the home folder shows as `~`, account IDs as short hashes, and no token, email or config text appears. Copy diagnostics copies the same text.
 
 ## 6. Rejected alternatives, each with its reason
 

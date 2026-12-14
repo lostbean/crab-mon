@@ -8,6 +8,7 @@ struct PopoverView: View {
   enum Tab: String, CaseIterable {
     case accounts = "Accounts"
     case system = "System"
+    case diagnostics = "Diagnostics"
   }
 
   @ObservedObject var model: AppModel
@@ -29,8 +30,9 @@ struct PopoverView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 10) {
           switch tab {
-          case .accounts: AccountsTab(model: model, actions: actions)
-          case .system: SystemTab()
+          case .accounts: AccountsTab(model: model, actions: actions) { tab = .diagnostics }
+          case .system: SystemTab(model: model)
+          case .diagnostics: DiagnosticsTab(model: model)
           }
         }
         .padding(12)
@@ -67,8 +69,16 @@ struct AccountsTab: View {
   @ObservedObject var model: AppModel
   @EnvironmentObject var switcher: Switcher
   let actions: PopoverActions
+  let showDiagnostics: () -> Void
 
   var body: some View {
+    if model.offline && !model.pollingAccounts.isEmpty {
+      Banner(
+        icon: "wifi.slash", title: "You're offline", detail: "Usage figures resume when the network is back."
+      )
+      .padding(10)
+      .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+    }
     if let problem = switcher.problem {
       Banner(icon: "exclamationmark.triangle", title: "Couldn't switch", detail: problem)
         .padding(10)
@@ -98,7 +108,9 @@ struct AccountsTab: View {
       VStack(spacing: 10) {
         ForEach(model.accounts, id: \.self) { account in
           if model.isPolling(account) {
-            AccountCard(model: model, account: account, now: context.date, actions: actions)
+            AccountCard(
+              model: model, account: account, now: context.date, actions: actions,
+              showDiagnostics: showDiagnostics)
           } else {
             QuietAccountRow(model: model, account: account, actions: actions)
           }
@@ -116,6 +128,7 @@ struct AccountCard: View {
   let account: AccountID
   let now: Date
   let actions: PopoverActions
+  let showDiagnostics: () -> Void
 
   @EnvironmentObject var switcher: Switcher
 
@@ -166,6 +179,7 @@ struct AccountCard: View {
         VStack(alignment: .leading, spacing: 2) {
           Text(problem.label.prefix(1).uppercased() + problem.label.dropFirst()).foregroundStyle(.orange)
           Text(problem.nextStep).foregroundStyle(.secondary)
+          Button("Diagnostics", action: showDiagnostics).buttonStyle(.link)
         }
         .font(.caption)
       }
@@ -397,6 +411,7 @@ struct EmptyProfiles: View {
 // MARK: System
 
 struct SystemTab: View {
+  @ObservedObject var model: AppModel
   @State private var previous = HostSampler.cpuTicks()
   @State private var cpu: Double?
   @State private var memory: MemoryPages?
@@ -435,6 +450,58 @@ struct SystemTab: View {
       previous = ticks
     }
     memory = HostSampler.memoryPages()
+  }
+}
+
+/// The closed list of settings (brief §5, UI).
+struct SettingsSection: View {
+  @ObservedObject var model: AppModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Divider().padding(.vertical, 4)
+      Text("Settings").font(.caption).foregroundStyle(.secondary)
+      HStack {
+        Text("Fetch idle accounts every")
+        Spacer()
+        Stepper(
+          "\(model.idlePollMinutes) min",
+          value: Binding(get: { model.idlePollMinutes }, set: { model.idlePollMinutes = $0 }),
+          in: PollCadence.idleRange, step: 5)
+      }
+      Text("Accounts with a live session or in front are fetched every 5 min.")
+        .font(.caption).foregroundStyle(.secondary)
+      Toggle(
+        "Show CPU and memory in the menu bar",
+        isOn: Binding(get: { model.showResourcesItem }, set: { model.showResourcesItem = $0 }))
+    }
+  }
+}
+
+struct DiagnosticsTab: View {
+  @ObservedObject var model: AppModel
+  @EnvironmentObject var switcher: Switcher
+  @State private var report = ""
+  @State private var copied = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Text("Redacted: your home folder shows as ~ and account IDs as short hashes.")
+          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Spacer()
+        Button(copied ? "Copied" : "Copy diagnostics") {
+          DiagnosticsBuilder.copy(report)
+          copied = true
+        }
+        .controlSize(.small)
+      }
+      Text(report)
+        .font(.system(size: 10, design: .monospaced))
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .onAppear { report = DiagnosticsBuilder.report(model: model, switcher: switcher, safeMode: false) }
   }
 }
 

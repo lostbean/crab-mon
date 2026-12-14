@@ -201,7 +201,7 @@ do {
     .filter { $0.executablePath?.hasSuffix("/Contents/MacOS/Claude") == true }
     .map { DesktopInstances.Running(pid: $0.pid, args: $0.args) }
   let profiles: [Profile]
-  if case .loaded(let file) = ProfileStore().load() { profiles = file.profiles } else { profiles = [] }
+  if case .loaded(let file) = SettingsStore().load() { profiles = file.profiles } else { profiles = [] }
   let match = DesktopInstances.match(
     running, profiles: profiles, defaultDir: home + "/Library/Application Support/Claude", home: home)
   for instance in running {
@@ -215,4 +215,28 @@ do {
         + " -> \(profile ?? "unassigned")")
   }
   print("  reader healthy: \(match.readerHealthy)")
+}
+
+// J. Live sessions per saved profile (W5).
+print("\n## J. Live sessions per profile")
+do {
+  let profiles: [Profile]
+  if case .loaded(let file) = SettingsStore().load() { profiles = file.profiles } else { profiles = [] }
+  let running = ProcessTable.currentUser()
+    .filter { $0.executablePath?.hasSuffix("/Contents/MacOS/Claude") == true }
+    .map { DesktopInstances.Running(pid: $0.pid, args: $0.args) }
+  let mains = DesktopInstances.match(
+    running, profiles: profiles, defaultDir: home + "/Library/Application Support/Claude", home: home
+  ).byProfile
+  let start = Date()
+  let map = SessionScanner.scan(profiles: profiles, home: home, desktopMains: mains)
+  print("  pass took \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+  for profile in profiles {
+    let sessions = map.sessions.filter { $0.profileID == profile.id }
+    print(
+      "  \(profile.name): \(sessions.count) (cli \(sessions.filter { !$0.isDesktopEmbedded }.count),"
+        + " in Desktop \(sessions.filter(\.isDesktopEmbedded).count))")
+  }
+  print("  no profile: \(map.sessions.filter { $0.profileID == nil }.count)")
+  print("  unmapped processes: \(map.unmapped)")
 }
