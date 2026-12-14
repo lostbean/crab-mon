@@ -39,7 +39,9 @@ It stays within a measured resource budget. If it works, multi-account users sto
   - On a clean macOS user account with Claude's defaults, first run proposes exactly one profile and needs no edits.
   - On other layouts, everything comes from discovery or Settings: non-default dirs, Code-only, Desktop-only, API-key login, a Desktop app outside `/Applications`.
 - **Budget**, per architecture:
-  - dropdown closed: average CPU < 0.5% of one core, physical footprint < 60 MB (RSS also counts shared system libraries; measured 21 MB footprint against 70 MB RSS in W2), average wakeups ≤ 1/s, no `git status`;
+  - dropdown closed: average CPU < 0.5% of one core, average wakeups ≤ 1/s, no `git status`, and physical footprint (RSS also counts shared system libraries; measured 21 MB footprint against 70 MB RSS in W2):
+    - < 40 MB until the dropdown is first opened;
+    - < 80 MB once every tab has been shown. The first drawing of each tab leaves memory in Apple's frameworks (Swift type metadata, method caches, text and SF Symbol caches, graphics buffers) that lasts as long as the process. Closing the dropdown or releasing its views gives none of it back. Measured on the Release build in W8: 27 MB before the first opening, 58 MB after every tab, 76 MB at the peak of a 9 h trace with daily use;
   - dropdown open: CPU < 3%, physical footprint < 80 MB.
 - **Robustness.**
   - No child process outlives its deadline, and none is left 10 s after the popover closes.
@@ -365,6 +367,8 @@ The report is redacted: the home folder shows as `~`, account IDs as short hashe
 - **Separate status items for usage, resources and work:** first chosen so the notch could hide only part of the app. Reversed by the author in W8, who kept only usage and resources in the bar; drawn as rings, the item is under half its former width.
 - **Percentages in the menu bar:** the author chose rings over figures in W8. Mocked and set aside: twin level bars, stacked meters, and battery capsules with a CPU trace.
 - **A per-process "language servers" group:** a name list that rots.
+- **A popover in a helper process that quits on close:** it would give back the memory each tab's first drawing leaves, but it costs a few hundred milliseconds per opening and an IPC boundary for every view. The author restated the closed budget instead in W8.
+- **One closed-state footprint figure of 60 MB:** it assumed memory returns when the dropdown closes. Apple's frameworks keep what each tab's first drawing allocates, so the 9 h trace reached 76 MB with no leak.
 
 ## 7. Open questions
 
