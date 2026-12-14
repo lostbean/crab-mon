@@ -4,7 +4,9 @@ import Foundation
 
 /// Watches each profile half's account (brief §5, Account check). Each tick costs one `stat` per
 /// watched file; a file is re-read and scanned only when its inode, size or mtime changed.
-/// Keychain presence is asked by item name every 60 s, or when a Code state file changed.
+/// Keychain presence is asked by item name when the login keychain file's stamp changed (deleting
+/// an item rewrites the file), when a Code state file changed, or every 60 s for items kept
+/// elsewhere. That puts a removed item's sign-out on the next 5 s tick (brief §2, Drift).
 public final class AccountWatcher: @unchecked Sendable {
   public struct ProfileStatus: Equatable, Sendable {
     public let profileID: UUID
@@ -32,6 +34,7 @@ public final class AccountWatcher: @unchecked Sendable {
   private var observations: [String: AccountObservation] = [:]
   private var keychainPresence: [String: Bool] = [:]
   private var lastKeychainCheck = Date.distantPast
+  private var keychainFileStamp: FileStamp??
   private var loginKinds: [String: LoginKind] = [:]
   private var embeddedRunning = false
   private var sessionsStamp: FileStamp??
@@ -56,7 +59,10 @@ public final class AccountWatcher: @unchecked Sendable {
       }
       if let desktop = profile.desktop { _ = refresh(desktop.configFile, scan: AccountScan.desktopAccount) }
     }
-    if codeChanged || now.timeIntervalSince(lastKeychainCheck) >= 60 {
+    let keychainStamp = Self.stamp(home + "/Library/Keychains/login.keychain-db")
+    let keychainFileChanged = keychainFileStamp.map { $0 != keychainStamp } ?? true
+    keychainFileStamp = .some(keychainStamp)
+    if codeChanged || keychainFileChanged || now.timeIntervalSince(lastKeychainCheck) >= 60 {
       lastKeychainCheck = now
       for code in profiles.compactMap(\.code) {
         let service = code.keychainItem.service

@@ -238,7 +238,7 @@ These are guesses:
 
 - On the 5 s tick, one `stat` per watched file; a file is re-read and scanned only when its inode, size or mtime changed, and a read caught mid-write keeps the last value. FSEvents was dropped in W3: the default state file sits directly in `$HOME`, FSEvents watches recursively, and watching `$HOME` would wake crab-mon on every write under it.
 - An early-stopping scan for the account ID.
-- The Code half's sign-out is also checked through the Keychain item's presence: name and date only.
+- The Code half's sign-out is also checked through the Keychain item's presence: name and date only. The item is looked up when the login keychain file's stamp changes (deleting an item rewrites the file), when the Code state file changes, and every 60 s.
 - Embedded sessions write into the default Code dir, so the default half's check shows "shared with Desktop" while they run, if the first build task shows they write `oauthAccount`.
 - Warnings name the half and the fix. They can be acknowledged and re-raise only on change.
 - "Re-pin expected account" is an action.
