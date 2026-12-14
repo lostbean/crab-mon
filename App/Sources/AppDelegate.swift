@@ -104,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       workItem = nil
     }
     let totals = projects.totals
-    workItem?.render(worktrees: totals.worktrees, branches: totals.branches)
+    workItem?.render(worktrees: totals.worktrees, branches: totals.branches, processes: totals.processes)
   }
 
   private func showProfiles() {

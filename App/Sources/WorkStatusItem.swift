@@ -2,11 +2,11 @@ import AppKit
 import CrabMonCore
 
 /// Work status item (brief §5, UI): active worktrees and branches across watched checkouts.
-/// The process count joins it in W7. Clicking it opens the popover on the Projects tab.
+/// plus the processes running inside them. Clicking it opens the popover on the Projects tab.
 @MainActor
 final class WorkStatusItem: NSObject {
   private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-  private var shown: (Int, Int)?
+  private var shown: (Int, Int, Int)?
   var onClick: (() -> Void)?
 
   override init() {
@@ -19,12 +19,13 @@ final class WorkStatusItem: NSObject {
     item.button?.action = #selector(clicked)
   }
 
-  func render(worktrees: Int, branches: Int) {
-    guard shown.map({ $0 != (worktrees, branches) }) ?? true else { return }
-    shown = (worktrees, branches)
-    item.button?.title = "\(worktrees)·\(branches)"
+  func render(worktrees: Int, branches: Int, processes: Int) {
+    guard shown.map({ $0 != (worktrees, branches, processes) }) ?? true else { return }
+    shown = (worktrees, branches, processes)
+    item.button?.title = "\(worktrees)·\(branches)·\(processes)"
     item.button?.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize - 1, weight: .regular)
-    item.button?.toolTip = "\(worktrees) active worktrees, \(branches) active branches"
+    item.button?.toolTip =
+      "\(worktrees) active worktrees, \(branches) active branches, \(processes) processes running in them"
   }
 
   var button: NSStatusBarButton? { item.button }

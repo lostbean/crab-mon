@@ -14,6 +14,7 @@ struct PopoverView: View {
   enum Tab: String, CaseIterable {
     case accounts = "Accounts"
     case projects = "Projects"
+    case ports = "Ports"
     case system = "System"
     case diagnostics = "Diagnostics"
   }
@@ -44,6 +45,7 @@ struct PopoverView: View {
           switch tab {
           case .accounts: AccountsTab(model: model, actions: actions) { tab = .diagnostics }
           case .projects: ProjectsTab(projects: projects, model: model)
+          case .ports: PortsTab(projects: projects)
           case .system: SystemTab(model: model)
           case .diagnostics: DiagnosticsTab(model: model, projects: projects)
           }
@@ -58,6 +60,8 @@ struct PopoverView: View {
         Spacer()
         if tab == .projects {
           if !projects.checkouts.isEmpty { Button("Refresh", action: projects.popoverOpened) }
+        } else if tab == .ports {
+          Button("Refresh", action: projects.refreshPorts)
         } else if !model.pollingAccounts.isEmpty {
           Button("Refresh", action: model.refreshAll)
         }
@@ -560,9 +564,12 @@ struct TabButtonStyle: ButtonStyle {
   let selected: Bool
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
+      .font(.callout)
       .fontWeight(selected ? .semibold : .regular)
       .foregroundStyle(selected ? .primary : .secondary)
-      .padding(.horizontal, 10)
+      .lineLimit(1)
+      .fixedSize()
+      .padding(.horizontal, 7)
       .padding(.vertical, 4)
       .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.primary.opacity(0.08) : .clear))
       .contentShape(Rectangle())

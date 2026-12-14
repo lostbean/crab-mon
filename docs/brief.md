@@ -283,15 +283,16 @@ These are guesses:
 
 ### Processes and ports
 
-- Processes whose cwd is inside a watched checkout are grouped as `claude`, `node`, `beam.smp`, other. The count comes from the 60 s pass.
-- Ports: the user's own listening sockets via libproc, on tab open and on refresh. There is no count of other owners.
+- Processes whose cwd is inside a watched worktree are grouped as `claude`, `node`, `beam.smp`, other, by the executable's name; node running the claude-code package counts as `claude`. The count comes from a 60 s pass that runs only while checkouts are watched, reads each process's cwd through libproc, and reads argv only for processes inside a worktree.
+- Ports: the user's own listening TCP sockets via libproc, on tab open and on refresh. There is no count of other owners.
+- The Ports tab groups listeners by worktree, then by process. Worktrees with fixed ports come first, processes outside every worktree last. Ports in the dynamic range (49152–65535) are counted, not listed, and processes holding only those fold into one line per group: on the author's machine one BEAM node held over 1,400. A port reachable from other machines is marked; clicking a port opens `http://localhost:<port>`.
 
 ### UI
 
 - Three toggleable status items:
   1. Usage: the weekly % per opted-in account, frontmost highlighted, "off" when polling is off.
   2. Resources: CPU and memory.
-  3. Work: active worktrees and branches, plus the process count (from W7). It shows while a folder is watched; clicking it opens the dropdown on Projects.
+  3. Work: active worktrees, active branches and processes running inside them, as `worktrees·branches·processes`. It shows while a folder is watched; clicking it opens the dropdown on Projects.
 - Hidden items on notched displays are detected. crab-mon offers to merge them, or opt-in notifications for warnings.
 - The Usage item shows a colored dot and the weekly % per opted-in account, amber from 80% and red from 95%, dimmed when stale or failing, with ⚠︎ while a warning is open.
 - The dropdown is a popover (W3), not a native menu:
