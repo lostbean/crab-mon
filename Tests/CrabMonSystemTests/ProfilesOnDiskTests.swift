@@ -101,7 +101,7 @@ import Testing
       Issue.record("v1 must load")
       return
     }
-    #expect(file.version == 2)
+    #expect(file.version == SettingsFile.currentVersion)
     #expect(file.accountLabels == ["a": "Personal"])
     #expect(file.usagePolling == ["a"])
     #expect(file.idlePollMinutes == 30)

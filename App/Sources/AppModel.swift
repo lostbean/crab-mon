@@ -109,6 +109,40 @@ final class AppModel: ObservableObject {
     }
   }
 
+  func setWatchedFolders(_ folders: [WatchedFolder]) {
+    file.watchedFolders = folders
+    save()
+    notify()
+  }
+
+  var gitPath: String {
+    get { file.gitPath ?? "" }
+    set {
+      let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      file.gitPath = trimmed.isEmpty ? nil : trimmed
+      save()
+      notify()
+    }
+  }
+
+  var activeDays: Int {
+    get { file.activeDays }
+    set {
+      file.activeDays = min(max(newValue, 1), 90)
+      save()
+      notify()
+    }
+  }
+
+  var showWorkItem: Bool {
+    get { file.showWorkItem }
+    set {
+      file.showWorkItem = newValue
+      save()
+      notify()
+    }
+  }
+
   var showResourcesItem: Bool {
     get { file.showResourcesItem }
     set {

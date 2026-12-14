@@ -7,11 +7,13 @@ import Security
 /// when the Diagnostics tab opens or "Copy diagnostics" is used.
 @MainActor
 enum DiagnosticsBuilder {
-  static func report(model: AppModel?, switcher: Switcher?, safeMode: Bool) -> String {
+  static func report(model: AppModel?, switcher: Switcher?, projects: ProjectsModel? = nil, safeMode: Bool)
+    -> String
+  {
     var input = DiagnosticsInput()
     input.home = NSHomeDirectory()
     input.safeMode = safeMode
-    input.versions = versions(model: model, switcher: switcher)
+    input.versions = versions(model: model, switcher: switcher, projects: projects)
     input.liveChildren = ProcessRunner.liveChildren
     if let own = OwnUsage.snapshot() {
       input.own = [
@@ -53,6 +55,22 @@ enum DiagnosticsBuilder {
     }
     input.unmapped = model.sessions.unmapped
     input.defaultAccountHistory = model.defaultAccountHistory
+    if let projects {
+      input.checkouts = projects.checkouts.map { checkout in
+        let list = projects.lists[checkout.id]
+        var line =
+          "\(checkout.path): \(checkout.bare ? "bare, " : "")\(list?.worktrees.count ?? 0) worktrees,"
+          + " \(list?.branches.count ?? 0) branches"
+        if let problem = list?.problem { line += ", lists: \(problem.label)" }
+        if case .unknown(let problem) = projects.statuses[checkout.path] {
+          line += ", status: \(problem.label)"
+        }
+        return line
+      }
+      input.checkouts += projects.folderProblems.sorted { $0.key < $1.key }.map {
+        "\($0.key): \($0.value.label)"
+      }
+    }
     return DiagnosticsReport.text(input)
   }
 
@@ -68,7 +86,15 @@ enum DiagnosticsBuilder {
     }
   }
 
-  private static func versions(model: AppModel?, switcher: Switcher?) -> [(String, String)] {
+  private static func versions(model: AppModel?, switcher: Switcher?, projects: ProjectsModel?) -> [(
+    String, String
+  )] {
+    let git: String
+    if let version = projects?.gitVersion {
+      git = "\(version) at \(projects?.gitPath ?? "?")"
+    } else {
+      git = projects?.gitProblem?.label ?? "not used"
+    }
     let info = Bundle.main.infoDictionary ?? [:]
     var result: [(String, String)] = [
       (
@@ -80,7 +106,11 @@ enum DiagnosticsBuilder {
       ("Architecture", architecture()),
       ("Locale", Locale.current.identifier),
       ("Signing team", signingTeam() ?? "none (ad hoc)"),
-      ("git", "checked from W6"),
+      (
+        "git",
+        projects?.gitVersion.map { "\($0) at \(projects?.gitPath ?? "?")" }
+          ?? (projects?.gitProblem?.label ?? "not used")
+      ),
     ]
     if let app = switcher?.desktopApp {
       result.append(

@@ -7,8 +7,10 @@ import SwiftUI
 /// from 80% and red from 95%; "off" when no account polls; ⚠︎ while a warning is open.
 /// Clicking it opens the popover.
 @MainActor
-final class UsageStatusItem: NSObject {
+final class UsageStatusItem: NSObject, NSPopoverDelegate {
   private let model: AppModel
+  private let projects: ProjectsModel
+  let nav = PopoverNav()
   private let switcher: Switcher
   private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
   private let popover = NSPopover()
@@ -16,15 +18,17 @@ final class UsageStatusItem: NSObject {
   var onDiscover: (() -> Void)?
   var onProfiles: (() -> Void)?
 
-  init(model: AppModel, switcher: Switcher) {
+  init(model: AppModel, switcher: Switcher, projects: ProjectsModel) {
     self.model = model
+    self.projects = projects
     self.switcher = switcher
     super.init()
     item.autosaveName = "crab-mon.usage"
     item.button?.target = self
-    item.button?.action = #selector(toggle)
+    item.button?.action = #selector(clicked)
     popover.behavior = .transient
     popover.animates = false
+    popover.delegate = self
     let actions = PopoverActions(
       discover: { [weak self] in
         self?.popover.performClose(nil)
@@ -37,22 +41,44 @@ final class UsageStatusItem: NSObject {
       turnOnPolling: { [weak self] in self?.confirmPolling($0) },
       rename: { [weak self] in self?.rename($0) })
     let hosting = NSHostingController(
-      rootView: PopoverView(model: model, actions: actions).environmentObject(switcher))
+      rootView: PopoverView(model: model, projects: projects, nav: nav, actions: actions).environmentObject(
+        switcher))
     hosting.sizingOptions = .preferredContentSize
     popover.contentViewController = hosting
     render()
   }
 
-  @objc private func toggle() {
+  var button: NSStatusBarButton? { item.button }
+
+  #if DEBUG
+    /// Saves the open popover's content as a PNG, for visual checks.
+    func snapshot(to path: String) {
+      guard let view = popover.contentViewController?.view,
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+      else { return }
+      view.cacheDisplay(in: view.bounds, to: rep)
+      try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+  #endif
+
+  @objc private func clicked() { toggle(anchor: item.button, tab: nil) }
+
+  /// Opens the popover under `anchor` (this item, or the Work item), optionally on a tab.
+  func toggle(anchor: NSStatusBarButton?, tab: PopoverView.Tab?) {
     if popover.isShown {
       popover.performClose(nil)
       return
     }
-    guard let button = item.button else { return }
+    guard let anchor else { return }
+    if let tab { nav.tab = tab }
     model.refreshAllIfOld()
-    popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    projects.popoverOpened()
+    popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
     popover.contentViewController?.view.window?.makeKey()
   }
+
+  /// git processes still running for the popover are killed when it closes (brief §5, Isolation).
+  func popoverDidClose(_ notification: Notification) { projects.popoverClosed() }
 
   // MARK: Title
 

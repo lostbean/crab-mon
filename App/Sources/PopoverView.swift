@@ -4,16 +4,28 @@ import CrabMonSystem
 import SwiftUI
 
 /// The dropdown (brief §5, UI): tabs, open warnings, then one card per account.
+/// Which tab the popover shows; the Work item opens it on Projects.
+@MainActor
+final class PopoverNav: ObservableObject {
+  @Published var tab = PopoverView.Tab.accounts
+}
+
 struct PopoverView: View {
   enum Tab: String, CaseIterable {
     case accounts = "Accounts"
+    case projects = "Projects"
     case system = "System"
     case diagnostics = "Diagnostics"
   }
 
   @ObservedObject var model: AppModel
+  @ObservedObject var projects: ProjectsModel
+  @ObservedObject var nav: PopoverNav
   let actions: PopoverActions
-  @State private var tab = Tab.accounts
+  private var tab: Tab {
+    get { nav.tab }
+    nonmutating set { nav.tab = newValue }
+  }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -31,8 +43,9 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 10) {
           switch tab {
           case .accounts: AccountsTab(model: model, actions: actions) { tab = .diagnostics }
+          case .projects: ProjectsTab(projects: projects, model: model)
           case .system: SystemTab(model: model)
-          case .diagnostics: DiagnosticsTab(model: model)
+          case .diagnostics: DiagnosticsTab(model: model, projects: projects)
           }
         }
         .padding(12)
@@ -43,7 +56,11 @@ struct PopoverView: View {
       HStack(spacing: 14) {
         Button("Profiles…", action: actions.profiles)
         Spacer()
-        if !model.pollingAccounts.isEmpty { Button("Refresh", action: model.refreshAll) }
+        if tab == .projects {
+          if !projects.checkouts.isEmpty { Button("Refresh", action: projects.popoverOpened) }
+        } else if !model.pollingAccounts.isEmpty {
+          Button("Refresh", action: model.refreshAll)
+        }
         Button("Quit") { NSApp.terminate(nil) }
       }
       .buttonStyle(FooterButtonStyle())
@@ -474,12 +491,41 @@ struct SettingsSection: View {
       Toggle(
         "Show CPU and memory in the menu bar",
         isOn: Binding(get: { model.showResourcesItem }, set: { model.showResourcesItem = $0 }))
+      Toggle(
+        "Show active worktrees in the menu bar",
+        isOn: Binding(get: { model.showWorkItem }, set: { model.showWorkItem = $0 }))
+      HStack {
+        Text("Active means changed within")
+        Spacer()
+        Stepper(
+          "\(model.activeDays) days",
+          value: Binding(get: { model.activeDays }, set: { model.activeDays = $0 }),
+          in: 1...90)
+      }
+      GitPathField(model: model)
     }
+  }
+}
+
+struct GitPathField: View {
+  @ObservedObject var model: AppModel
+  @State private var text = ""
+
+  var body: some View {
+    HStack {
+      Text("git")
+      TextField("found automatically", text: $text)
+        .textFieldStyle(.roundedBorder)
+        .onSubmit { model.gitPath = text }
+        .onAppear { text = model.gitPath }
+    }
+    .help("The git to use. Leave empty to use Homebrew's, Nix's or Xcode's.")
   }
 }
 
 struct DiagnosticsTab: View {
   @ObservedObject var model: AppModel
+  @ObservedObject var projects: ProjectsModel
   @EnvironmentObject var switcher: Switcher
   @State private var report = ""
   @State private var copied = false
@@ -501,7 +547,10 @@ struct DiagnosticsTab: View {
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .onAppear { report = DiagnosticsBuilder.report(model: model, switcher: switcher, safeMode: false) }
+    .onAppear {
+      report = DiagnosticsBuilder.report(
+        model: model, switcher: switcher, projects: projects, safeMode: false)
+    }
   }
 }
 
@@ -556,7 +605,9 @@ enum Format {
     if hours < 48 {
       return minutes % 60 == 0 || hours >= 10 ? "\(hours) h" : "\(hours) h \(minutes % 60) min"
     }
-    return "\(hours / 24) d"
+    let days = hours / 24
+    if days < 60 { return "\(days) d" }
+    return days < 730 ? "\(days / 30) mo" : "\(days / 365) y"
   }
 
   static func describe(_ status: HalfStatus?, kind: LoginKind?, label: (AccountID) -> String) -> String {

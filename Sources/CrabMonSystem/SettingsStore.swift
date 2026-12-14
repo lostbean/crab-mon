@@ -2,9 +2,10 @@ import CrabMonCore
 import Foundation
 
 /// crab-mon's settings file (brief §5, Reliability): versioned JSON under crab-mon's own folder,
-/// written atomically with 0600. Version 1 was profiles.json (W3–W4); version 2 adds the settings.
+/// written atomically with 0600. Version 1 was profiles.json (W3–W4); version 2 adds the settings;
+/// version 3 adds watched folders, the git path, the active window and the Work item switch.
 public struct SettingsFile: Codable, Equatable, Sendable {
-  public static let currentVersion = 2
+  public static let currentVersion = 3
 
   public var version: Int
   public var profiles: [Profile]
@@ -17,11 +18,19 @@ public struct SettingsFile: Codable, Equatable, Sendable {
   /// Minutes between fetches for an account with no live session and not in front, 5–60.
   public var idlePollMinutes: Int
   public var showResourcesItem: Bool
+  /// Folders scanned for checkouts; none by default (brief §5, Watched checkouts).
+  public var watchedFolders: [WatchedFolder]
+  /// git to use instead of the one found; nil finds one.
+  public var gitPath: String?
+  /// "Active" means changed within this many days.
+  public var activeDays: Int
+  public var showWorkItem: Bool
 
   public init(
     profiles: [Profile] = [], accountLabels: [String: String] = [:], acknowledgedWarnings: [String] = [],
     usagePolling: [String] = [], idlePollMinutes: Int = PollCadence.defaultIdleMinutes,
-    showResourcesItem: Bool = true
+    showResourcesItem: Bool = true, watchedFolders: [WatchedFolder] = [], gitPath: String? = nil,
+    activeDays: Int = Activity.defaultDays, showWorkItem: Bool = true
   ) {
     version = Self.currentVersion
     self.profiles = profiles
@@ -30,6 +39,10 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     self.usagePolling = usagePolling
     self.idlePollMinutes = idlePollMinutes
     self.showResourcesItem = showResourcesItem
+    self.watchedFolders = watchedFolders
+    self.gitPath = gitPath
+    self.activeDays = activeDays
+    self.showWorkItem = showWorkItem
   }
 
   public init(from decoder: Decoder) throws {
@@ -42,6 +55,10 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     idlePollMinutes =
       try c.decodeIfPresent(Int.self, forKey: .idlePollMinutes) ?? PollCadence.defaultIdleMinutes
     showResourcesItem = try c.decodeIfPresent(Bool.self, forKey: .showResourcesItem) ?? true
+    watchedFolders = try c.decodeIfPresent([WatchedFolder].self, forKey: .watchedFolders) ?? []
+    gitPath = try c.decodeIfPresent(String.self, forKey: .gitPath)
+    activeDays = try c.decodeIfPresent(Int.self, forKey: .activeDays) ?? Activity.defaultDays
+    showWorkItem = try c.decodeIfPresent(Bool.self, forKey: .showWorkItem) ?? true
   }
 
   public enum DecodeIssue: Error, Equatable, Sendable {

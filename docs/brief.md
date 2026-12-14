@@ -269,14 +269,17 @@ These are guesses:
 
 ### Watched checkouts
 
-- The user adds folders, each with a depth (default 0), stopping at the first checkout. There are no defaults.
-- On add, the folder is touched once in context, so a TCC prompt appears then.
+- The user adds folders, each with a depth, stopping at the first checkout. There are no defaults. A folder that is itself a checkout gets depth 0, a folder of checkouts depth 1; depth goes up to 4. Hidden folders and build or dependency folders (`node_modules`, `target`, `build`, `.venv` and similar) are not descended into.
+- On add, from the folder picker, the folder is listed once in context, so a TCC prompt appears then.
 - Checkouts are deduplicated by the absolute `--git-common-dir`.
-- `git status` runs on dropdown open, for the watched checkouts plus each worktree with a live session, at most 4 at a time.
+- `git status` runs on dropdown open, for the watched checkouts plus each worktree with a live session, at most 4 at a time; closing the dropdown kills the runs still going.
 - Other worktree rows show status when expanded.
+- Every git call carries `--no-optional-locks` and `core.fsmonitor=false`, runs with `HOME`, `LC_ALL=C` and no terminal prompt, so status never rewrites the index and no hook runs.
+- A status that fails shows "unknown" with its reason, never "clean": another owner (git's dubious-ownership refusal), a bare repository, a timeout, access denied, or git's first error line.
+- The Projects tab lists checkouts changed within the active window or with a live session first, newest change first; the rest fold under one row. Each row shows the main worktree's status, live sessions, extra active worktrees, active branches and the last change; expanded, it lists each worktree with its status and the active branches.
 - Worktree and branch lists come from `for-each-ref` and `worktree list --porcelain`. They refresh on FSEvents of ref-bearing paths only, with 5 s latency and at most one refresh per checkout per 30 s.
 - Last change is the commit time. Prunable worktrees show as "missing".
-- Git is used only after checking that a real git exists. The git path is configurable, and `git --version` is recorded.
+- Git is used only after checking that a real git exists: the configured path, then Homebrew, Nix and `/usr/local` locations, and `/usr/bin/git` only when `xcode-select -p` names developer tools that hold git, so the command-line-tools install dialog never appears. The git path is configurable, and `git --version` is recorded in Diagnostics.
 
 ### Processes and ports
 
@@ -288,7 +291,7 @@ These are guesses:
 - Three toggleable status items:
   1. Usage: the weekly % per opted-in account, frontmost highlighted, "off" when polling is off.
   2. Resources: CPU and memory.
-  3. Work: active worktrees and branches, plus the process count.
+  3. Work: active worktrees and branches, plus the process count (from W7). It shows while a folder is watched; clicking it opens the dropdown on Projects.
 - Hidden items on notched displays are detected. crab-mon offers to merge them, or opt-in notifications for warnings.
 - The Usage item shows a colored dot and the weekly % per opted-in account, amber from 80% and red from 95%, dimmed when stale or failing, with ⚠︎ while a warning is open.
 - The dropdown is a popover (W3), not a native menu:
@@ -297,14 +300,14 @@ These are guesses:
   - an account with polling off is one dashed row with a Turn on button;
   - accounts have user names; two accounts with one name are told apart by their ID's last 4 characters.
 - Dropdown tabs: Accounts, Projects, Ports, System, Diagnostics. A tab appears once its wave is built. A problem line links to Diagnostics; while offline, a banner says figures resume when the network is back.
-- Settings is a closed list, in the System tab: the idle fetch interval and whether the CPU and memory item shows.
+- Settings is a closed list, in the System tab: the idle fetch interval, whether the CPU and memory item and the Work item show, the active window in days, and the git path. Watched folders are edited in the Projects tab.
 - First run: discovery, then confirm, then add watched folders.
 - "Active" means changed within 7 days, adjustable.
 
 ### Reliability
 
 - Safe mode after 2 launches in a row that ended within 30 s without a clean quit. Safe mode runs no source and shows one item that says why, with Copy diagnostics and Start normally. `launches.json` keeps the last 10 launches.
-- Versioned settings in `settings.json`, backed up to `backups/` before each migration (version 1 was `profiles.json`). A newer or unreadable file is refused and left untouched.
+- Versioned settings in `settings.json`, backed up to `backups/` before each migration (version 1 was `profiles.json`; version 3 adds watched folders). A newer or unreadable file is refused and left untouched.
 - Each source runs on its own queue. A pass running past 10 s marks the source timed out, and no second pass starts until it returns.
 - Child processes run in their own process group, are killed as a group at their timeout, and are counted while alive; Diagnostics shows any still alive.
 - Parsers never crash on external data.
@@ -315,6 +318,7 @@ These are guesses:
 - the session-to-profile table;
 - each profile's strings, Keychain item names and dates, and hashed account IDs;
 - the default state file's account history;
+- each watched checkout with its worktree and branch counts and any git problem;
 - orphan items;
 - live child processes;
 - crab-mon's own CPU time, memory footprint and wakeups;

@@ -20,7 +20,7 @@ public enum CredentialReader {
     case .exited(44): return .failure(.noToken)
     case .exited(let code) where code == 36 || code == 51 || code == 128: return .failure(.accessDenied)
     case .timedOut: return .failure(.accessDenied)
-    case .exited, .signaled, .spawnFailed: return .failure(.accessDenied)
+    case .exited, .signaled, .spawnFailed, .cancelled: return .failure(.accessDenied)
     }
   }
 }
