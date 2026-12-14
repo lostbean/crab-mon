@@ -5,6 +5,11 @@ public struct ProcArgs: Equatable, Sendable {
   public let executablePath: String
   public let argv: [String]
 
+  public init(executablePath: String, argv: [String]) {
+    self.executablePath = executablePath
+    self.argv = argv
+  }
+
   /// Returns nil for a malformed or truncated buffer.
   public static func parse(_ bytes: [UInt8]) -> ProcArgs? {
     guard bytes.count >= 4 else { return nil }

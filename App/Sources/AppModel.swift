@@ -99,6 +99,23 @@ final class AppModel: ObservableObject {
     check()
   }
 
+  func update(_ profile: Profile) {
+    guard let index = file.profiles.firstIndex(where: { $0.id == profile.id }),
+      file.profiles[index] != profile
+    else { return }
+    file.profiles[index] = profile
+    save()
+    check()
+    notify()
+  }
+
+  func remove(_ profileID: UUID) {
+    file.profiles.removeAll { $0.id == profileID }
+    save()
+    check()
+    notify()
+  }
+
   func rePin(_ profileID: UUID, to account: AccountID) {
     guard let index = file.profiles.firstIndex(where: { $0.id == profileID }) else { return }
     file.profiles[index].expectedAccount = account

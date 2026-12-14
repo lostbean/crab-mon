@@ -39,7 +39,7 @@ struct PopoverView: View {
       .fixedSize(horizontal: false, vertical: true)
       Divider()
       HStack(spacing: 14) {
-        Button("Profiles…", action: actions.discover)
+        Button("Profiles…", action: actions.profiles)
         Spacer()
         if !model.pollingAccounts.isEmpty { Button("Refresh", action: model.refreshAll) }
         Button("Quit") { NSApp.terminate(nil) }
@@ -56,6 +56,7 @@ struct PopoverView: View {
 /// Things the popover asks its owner to do: they open windows or alerts outside the popover.
 struct PopoverActions {
   let discover: () -> Void
+  let profiles: () -> Void
   let turnOnPolling: (AccountID) -> Void
   let rename: (AccountID) -> Void
 }
@@ -64,9 +65,25 @@ struct PopoverActions {
 
 struct AccountsTab: View {
   @ObservedObject var model: AppModel
+  @EnvironmentObject var switcher: Switcher
   let actions: PopoverActions
 
   var body: some View {
+    if let problem = switcher.problem {
+      Banner(icon: "exclamationmark.triangle", title: "Couldn't switch", detail: problem)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.12)))
+    }
+    ForEach(switcher.match.unassigned.sorted(by: { $0.key < $1.key }), id: \.key) { _, dir in
+      VStack(alignment: .leading, spacing: 6) {
+        Banner(
+          icon: "questionmark.app", title: "A Claude Desktop instance isn't in any profile",
+          detail: "It runs on \((dir as NSString).lastPathComponent). Add it to a profile to switch to it.")
+        Button("Find profiles", action: actions.discover).controlSize(.small).padding(.leading, 26)
+      }
+      .padding(10)
+      .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+    }
     if let problem = model.storeProblem {
       Banner(
         icon: "exclamationmark.triangle", title: problem, detail: "crab-mon is leaving the file as it is.")
@@ -100,14 +117,22 @@ struct AccountCard: View {
   let now: Date
   let actions: PopoverActions
 
+  @EnvironmentObject var switcher: Switcher
+
   var body: some View {
     let state = model.usage[account]
     let reading = state?.reading
+    let inFront =
+      switcher.frontmostProfile.map { id in model.profiles(on: account).contains { $0.id == id } } ?? false
     let color = model.profiles(on: account).first.map { Color(nsColor: model.color($0)) } ?? .secondary
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 8) {
         Circle().fill(color).frame(width: 8, height: 8)
         Text(model.label(account)).fontWeight(.semibold)
+        if inFront {
+          Text("In front").font(.caption2).padding(.horizontal, 6).padding(.vertical, 1)
+            .background(Capsule().fill(color.opacity(0.18)))
+        }
         Spacer()
         if state?.inFlight == true {
           ProgressView().controlSize(.mini)
@@ -148,7 +173,9 @@ struct AccountCard: View {
     }
     .padding(12)
     .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
-    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)))
+    .overlay(
+      RoundedRectangle(cornerRadius: 10).strokeBorder(
+        inFront ? color.opacity(0.7) : Color.primary.opacity(0.08), lineWidth: inFront ? 1.5 : 1))
   }
 }
 
@@ -198,19 +225,45 @@ struct PaceLine: View {
 
 struct ProfileChips: View {
   @ObservedObject var model: AppModel
+  @EnvironmentObject var switcher: Switcher
   let profiles: [Profile]
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       ForEach(profiles) { profile in
         let status = model.statuses[profile.id]
+        let running = switcher.match.byProfile[profile.id] != nil
         HStack(spacing: 6) {
           Text(profile.name).foregroundStyle(.secondary).font(.caption)
+            .fontWeight(switcher.frontmostProfile == profile.id ? .semibold : .regular)
           if profile.code != nil {
             Chip(icon: "terminal", text: "Code", status: status?.code, kind: status?.loginKind, model: model)
           }
           if profile.desktop != nil {
             Chip(icon: "macwindow", text: "Desktop", status: status?.desktop, kind: nil, model: model)
+          }
+          Spacer()
+          if let hotkey = profile.hotkey {
+            Text(hotkey.display).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+          }
+          if profile.code != nil {
+            Button {
+              switcher.openTerminal(profile)
+            } label: {
+              Image(systemName: "apple.terminal")
+            }
+            .buttonStyle(.borderless).help("Open a terminal for \(profile.name)")
+          }
+          if profile.desktop != nil {
+            Button {
+              switcher.switchTo(profile)
+            } label: {
+              Image(systemName: running ? "arrow.up.forward.app" : "play.circle")
+            }
+            .buttonStyle(.borderless)
+            .help(
+              running
+                ? "Switch to \(profile.name)'s Claude Desktop" : "Start \(profile.name)'s Claude Desktop")
           }
         }
       }

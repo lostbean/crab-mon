@@ -193,3 +193,26 @@ do {
   print("  not signed in: \(result.notSignedIn.map { ($0 as NSString).lastPathComponent })")
   print("  orphan items: \(result.orphanItems.count)")
 }
+
+// I. Desktop instances matched to saved profiles (W4).
+print("\n## I. Desktop instances and profiles")
+do {
+  let running = ProcessTable.currentUser()
+    .filter { $0.executablePath?.hasSuffix("/Contents/MacOS/Claude") == true }
+    .map { DesktopInstances.Running(pid: $0.pid, args: $0.args) }
+  let profiles: [Profile]
+  if case .loaded(let file) = ProfileStore().load() { profiles = file.profiles } else { profiles = [] }
+  let match = DesktopInstances.match(
+    running, profiles: profiles, defaultDir: home + "/Library/Application Support/Claude", home: home)
+  for instance in running {
+    let dir = DesktopInstances.dataDir(
+      instance.args, defaultDir: home + "/Library/Application Support/Claude", home: home)
+    let profile = match.byProfile.first { $0.value == instance.pid }.flatMap { id in
+      profiles.first { $0.id == id.key }?.name
+    }
+    print(
+      "  pid \(instance.pid): data dir \(dir.map { ($0 as NSString).lastPathComponent } ?? "unreadable")"
+        + " -> \(profile ?? "unassigned")")
+  }
+  print("  reader healthy: \(match.readerHealthy)")
+}

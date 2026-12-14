@@ -71,10 +71,11 @@ public struct Profile: Hashable, Codable, Sendable, Identifiable {
   public var code: CodeHalf?
   public var desktop: DesktopHalf?
   public var expectedAccount: AccountID?
+  public var hotkey: Hotkey?
 
   public init(
     id: UUID = UUID(), name: String, colorIndex: Int, code: CodeHalf?, desktop: DesktopHalf?,
-    expectedAccount: AccountID?
+    expectedAccount: AccountID?, hotkey: Hotkey? = nil
   ) {
     self.id = id
     self.name = name
@@ -82,6 +83,7 @@ public struct Profile: Hashable, Codable, Sendable, Identifiable {
     self.code = code
     self.desktop = desktop
     self.expectedAccount = expectedAccount
+    self.hotkey = hotkey
   }
 
   public var isDefault: Bool { code?.isDefault == true || desktop?.isDefault == true }
