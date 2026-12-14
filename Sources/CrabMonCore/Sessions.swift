@@ -85,6 +85,7 @@ public struct UnmappedRule: Equatable, Sendable {
     UnmappedRule(
       label: "Claude Code (in Desktop)", exeGlob: "*/claude-code*/*/claude.app/Contents/MacOS/claude"),
     UnmappedRule(label: "Claude Code (Homebrew)", exeGlob: "*/Caskroom/claude-code/*"),
+    UnmappedRule(label: "Claude Code (npm)", exeGlob: "*/@anthropic-ai/claude-code/bin/*"),
     UnmappedRule(
       label: "Claude Code (npm)", argv0Basename: "node", argv1Glob: "*/@anthropic-ai/claude-code/*"),
     UnmappedRule(label: "Claude Code", argv0Basename: "claude"),

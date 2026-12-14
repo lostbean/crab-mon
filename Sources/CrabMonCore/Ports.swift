@@ -26,10 +26,12 @@ public enum ProcessKind: String, CaseIterable, Sendable {
   case other
 
   /// From the executable's basename and argv: Claude Code runs as a native `claude` binary or as
-  /// node running the claude-code package; BEAM as `beam.smp`.
+  /// node running the claude-code package; BEAM as `beam.smp`. The native install names its binary
+  /// after the version, so argv[0] is checked as well as the executable.
   public static func classify(executable: String?, argv: [String]) -> ProcessKind {
-    let exe = (executable ?? argv.first ?? "").split(separator: "/").last.map(String.init) ?? ""
-    if exe == "claude" { return .claude }
+    func basename(_ path: String?) -> String { path?.split(separator: "/").last.map(String.init) ?? "" }
+    let exe = basename(executable ?? argv.first)
+    if exe == "claude" || basename(argv.first) == "claude" { return .claude }
     if exe == "node" {
       let script = argv.dropFirst().first { !$0.hasPrefix("-") } ?? ""
       if script.hasSuffix("/claude") || script.contains("@anthropic-ai/claude-code") { return .claude }
