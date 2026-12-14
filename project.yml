@@ -6,6 +6,9 @@ options:
 packages:
   CrabMon:
     path: .
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.11.0
 targets:
   CrabMon:
     type: application
@@ -16,6 +19,7 @@ targets:
         product: CrabMonCore
       - package: CrabMon
         product: CrabMonSystem
+      - package: Sparkle
     info:
       path: App/Info.plist
       properties:
@@ -23,15 +27,26 @@ targets:
         CFBundleDisplayName: crab-mon
         LSUIElement: true
         LSMinimumSystemVersion: "14.0"
-        CFBundleShortVersionString: "0.0.1"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # Empty in source builds, which keeps the updater off; the release workflow sets both.
+        SUFeedURL: "$(CRABMON_FEED_URL)"
+        SUPublicEDKey: "$(CRABMON_SPARKLE_KEY)"
+        SUEnableAutomaticChecks: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.lostbean.crab-mon
         PRODUCT_NAME: CrabMon
+        MARKETING_VERSION: "0.0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        CRABMON_FEED_URL: ""
+        CRABMON_SPARKLE_KEY: ""
         SWIFT_VERSION: "6.0"
         ARCHS: "$(ARCHS_STANDARD)"
         ONLY_ACTIVE_ARCH: "NO"
-        ENABLE_HARDENED_RUNTIME: "YES"
+        # Notarization needs the hardened runtime, and scripts/release.sh turns it on. A source build
+        # is ad-hoc signed, and under the hardened runtime library validation refuses its ad-hoc
+        # signed Sparkle.framework, so the app would not launch.
+        ENABLE_HARDENED_RUNTIME: "NO"
         CODE_SIGN_IDENTITY: "-"
         CODE_SIGN_STYLE: Manual

@@ -1,0 +1,42 @@
+# Nightly Claude contract (brief §4, CI): installs the latest Claude Code, native and npm, starts it
+# unsigned-in in an empty config dir, and checks that crab-mon still recognizes its process: the
+# install-layout rule and the process kind. A failure means a Claude release moved an adapter fact.
+name: claude-contract
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        install: [native, npm]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build crab-probe
+        run: swift build -c release --product crab-probe
+      - name: Install Claude Code (native)
+        if: matrix.install == 'native'
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "CLAUDE_BIN=$HOME/.local/bin/claude" >> "$GITHUB_ENV"
+          echo "EXPECT=Claude Code (native)" >> "$GITHUB_ENV"
+      - name: Install Claude Code (npm)
+        if: matrix.install == 'npm'
+        run: |
+          npm install -g @anthropic-ai/claude-code@latest
+          echo "CLAUDE_BIN=$(npm prefix -g)/bin/claude" >> "$GITHUB_ENV"
+          echo "EXPECT=Claude Code (npm)" >> "$GITHUB_ENV"
+      - name: Check the contract
+        run: |
+          "$CLAUDE_BIN" --version
+          export CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude-config"
+          mkdir -p "$CLAUDE_CONFIG_DIR"
+          sleep 60 | "$CLAUDE_BIN" mcp serve > /dev/null 2>&1 &
+          pid=$!
+          sleep 8
+          .build/release/crab-probe --contract-pid "$pid" --expect "$EXPECT"
