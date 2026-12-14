@@ -86,9 +86,10 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
   /// The title's width plus the resources segment, so the segment never overlaps the title.
   private func applyLength() {
     let titleWidth = ceil(shownTitle.size().width)
-    item.length = titleWidth + 10 + (resources == nil ? 0 : ResourcesSegment.width)
+    // 6 pt before the title and 4 pt after the last figure; the segment brings its own leading gap.
+    item.length = 6 + titleWidth + (resources?.width ?? 0) + 4
     if let button = item.button {
-      let height = ceil(shownTitle.size().height)
+      let height = Self.lineHeight
       CATransaction.begin()
       CATransaction.setDisableActions(true)
       titleLayer.frame = CGRect(
@@ -111,18 +112,22 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
       NSLog(
         "%@",
         "crab-mon item: length \(item.length), bounds \(item.button?.bounds ?? .zero), "
-          + (item.button?.layer?.sublayers ?? []).compactMap { $0 as? CATextLayer }.map {
-            "[\($0.frame) \(($0.string as? NSAttributedString)?.string ?? "-")]"
+          + (item.button?.layer?.sublayers ?? []).map { layer in
+            let text = ((layer as? CATextLayer)?.string as? NSAttributedString)?.string
+            let fill = layer.sublayers?.first.map { " fill \($0.frame)" } ?? ""
+            return "[\(layer.frame) \(text ?? (layer.contents != nil ? "image" : "box"))\(fill)]"
           }.joined(separator: " "))
       // The status item too, layers included, next to it as <path>-item.png.
       if let button = item.button, let layer = button.layer {
-        let scale = button.window?.backingScaleFactor ?? 2
+        let scale: CGFloat = 4
         let size = CGSize(width: button.bounds.width * scale, height: button.bounds.height * scale)
         if let context = CGContext(
           data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
           space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         {
-          context.setFillColor(NSColor.windowBackgroundColor.cgColor)
+          let dark = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+          let background = dark ? CGColor(gray: 0.12, alpha: 1) : CGColor(gray: 0.96, alpha: 1)
+          context.setFillColor(background)
           context.fill(CGRect(origin: .zero, size: size))
           context.scaleBy(x: scale, y: scale)
           layer.render(in: context)
@@ -157,10 +162,14 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
 
   // MARK: Title
 
+  /// The menu bar font, shared with the resources segment so both sit on one line.
+  static let font = NSFont.monospacedDigitSystemFont(
+    ofSize: NSFont.systemFontSize(for: .small) + 1, weight: .regular)
+  static let lineHeight = ceil(NSAttributedString(string: "0%●", attributes: [.font: font]).size().height)
+
   func render() {
     guard let button = item.button else { return }
-    let font = NSFont.monospacedDigitSystemFont(
-      ofSize: NSFont.systemFontSize(for: .small) + 1, weight: .regular)
+    let font = Self.font
     let title = NSMutableAttributedString()
     func add(_ text: String, _ color: NSColor, front: Bool = false) {
       // The layer takes CGColors, resolved for the menu bar's light or dark appearance.
