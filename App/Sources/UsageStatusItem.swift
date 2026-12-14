@@ -3,9 +3,11 @@ import Combine
 import CrabMonCore
 import SwiftUI
 
-/// Usage status item (brief §5, UI): a dot and the weekly % per opted-in account, tinted amber
-/// from 80% and red from 95%; "off" when no account polls; ⚠︎ while a warning is open; then, when
-/// shown, CPU and memory at its trailing end. Clicking it opens the popover.
+/// Usage status item (brief §5, UI): a ring pair per opted-in account in its profile's color, the
+/// outer ring the week and the inner one the 5-hour window, tinted amber from 80% and red from 95%;
+/// one dashed ring when no account polls; ⚠︎ while a warning is open; then, when shown, CPU and
+/// memory at its trailing end. No percentages: those are in the accessibility label and the
+/// popover. Clicking it opens the popover.
 @MainActor
 final class UsageStatusItem: NSObject, NSPopoverDelegate {
   private let model: AppModel
@@ -14,10 +16,11 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
   private let switcher: Switcher
   private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
   private let popover = NSPopover()
-  private var shownTitle = NSAttributedString()
   private var resources: ResourcesSegment?
-  /// The usage text, drawn through a layer like the resources segment, so both sit at known places.
-  private let titleLayer = CATextLayer()
+  /// What the usage part shows; layers change only when it does.
+  private var shown: [Mark]?
+  private var marks: [MarkLayers] = []
+  private let warningLayer = CALayer()
   private var appearanceObservation: NSKeyValueObservation?
   var onDiscover: (() -> Void)?
   var onProfiles: (() -> Void)?
@@ -36,11 +39,12 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
     item.autosaveName = "crab-mon.usage"
     if let button = item.button {
       button.wantsLayer = true
-      titleLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
-      button.layer?.addSublayer(titleLayer)
+      warningLayer.contentsGravity = .resizeAspect
+      warningLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
+      button.layer?.addSublayer(warningLayer)
       appearanceObservation = button.observe(\.effectiveAppearance) { [weak self] _, _ in
         MainActor.assumeIsolated {
-          self?.shownTitle = NSAttributedString()
+          self?.shown = nil
           self?.render()
         }
       }
@@ -83,22 +87,13 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
     }
   }
 
-  /// The title's width plus the resources segment, so the segment never overlaps the title.
+  /// The usage marks' width plus the resources segment, so the segment never overlaps them.
   private func applyLength() {
-    let titleWidth = ceil(shownTitle.size().width)
-    // 6 pt before the title and 4 pt after the last figure; the segment brings its own leading gap.
-    item.length = 6 + titleWidth + (resources?.width ?? 0) + 4
-    if let button = item.button {
-      let height = Self.lineHeight
-      CATransaction.begin()
-      CATransaction.setDisableActions(true)
-      titleLayer.frame = CGRect(
-        x: 6, y: (button.bounds.height - height) / 2, width: titleWidth + 2, height: height)
-      CATransaction.commit()
-    }
+    // 6 pt before the first mark and `trailingPad` after the last one; the segment brings its own gap.
+    item.length = 6 + usageWidth + (resources?.width ?? 0) + Self.trailingPad
     resources?.layout()
-    let parts = [shownTitle.string, resources?.accessibilityText ?? ""].filter { !$0.isEmpty }
-    item.button?.setAccessibilityLabel("crab-mon: " + parts.joined(separator: ", "))
+    let parts = [usageText, resources?.accessibilityText ?? ""].filter { !$0.isEmpty }
+    item.button?.setAccessibilityLabel("crab-mon: " + parts.joined(separator: "; "))
   }
 
   #if DEBUG
@@ -111,7 +106,7 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
       try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
       NSLog(
         "%@",
-        "crab-mon item: length \(item.length), bounds \(item.button?.bounds ?? .zero), "
+        "crab-mon item: \(item.button?.accessibilityLabel() ?? ""), length \(item.length), bounds \(item.button?.bounds ?? .zero), "
           + (item.button?.layer?.sublayers ?? []).map { layer in
             let text = ((layer as? CATextLayer)?.string as? NSAttributedString)?.string
             let fill = layer.sublayers?.first.map { " fill \($0.frame)" } ?? ""
@@ -142,7 +137,7 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
 
   @objc private func clicked() { toggle(anchor: item.button, tab: nil) }
 
-  /// Opens the popover under `anchor` (this item, or the Work item), optionally on a tab.
+  /// Opens the popover under `anchor`, optionally on a tab.
   func toggle(anchor: NSStatusBarButton?, tab: PopoverView.Tab?) {
     if popover.isShown {
       popover.performClose(nil)
@@ -160,59 +155,136 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
   /// git processes still running for the popover are killed when it closes (brief §5, Isolation).
   func popoverDidClose(_ notification: Notification) { projects.popoverClosed() }
 
-  // MARK: Title
+  // MARK: Usage marks
 
-  /// The menu bar font, shared with the resources segment so both sit on one line.
-  static let font = NSFont.monospacedDigitSystemFont(
-    ofSize: NSFont.systemFontSize(for: .small) + 1, weight: .regular)
-  static let lineHeight = ceil(NSAttributedString(string: "0%●", attributes: [.font: font]).size().height)
+  /// The gap between accounts, and before the resources segment.
+  static let gap: CGFloat = 7
+  /// The space after the item's last mark.
+  static let trailingPad: CGFloat = 4
+  /// One account's ring pair, in points.
+  private static let markSize: CGFloat = 16
+  private static let warningSize: CGFloat = 13
+
+  /// One account as the item shows it.
+  private struct Mark: Equatable {
+    let label: String
+    let color: NSColor
+    let weekly: Double?
+    let fiveHour: Double?
+    /// Stale or failing: drawn in the secondary color.
+    let dim: Bool
+    /// The frontmost profile's account, underlined (brief §5, UI).
+    let front: Bool
+  }
+
+  @MainActor private struct MarkLayers {
+    let outer = RingLayer(radius: 7, lineWidth: 2)
+    let inner = RingLayer(radius: 3.5, lineWidth: 2)
+    let underline = CALayer()
+  }
+
+  private var showsWarning = false
+
+  private var usageWidth: CGFloat {
+    let count = CGFloat(max(shown?.count ?? 1, 1))
+    return (showsWarning ? Self.warningSize + Self.gap : 0) + count * Self.markSize + (count - 1) * Self.gap
+  }
+
+  private var usageText: String {
+    var parts: [String] = showsWarning ? ["warning"] : []
+    guard let shown, !shown.isEmpty else { return (parts + ["usage off"]).joined(separator: ", ") }
+    for mark in shown {
+      let week = mark.weekly.map { "week \(Int($0.rounded()))%" } ?? "week unknown"
+      let hours = mark.fiveHour.map { "5 hours \(Int($0.rounded()))%" } ?? "5 hours unknown"
+      parts.append("\(mark.label) \(week), \(hours)\(mark.dim ? ", stale" : "")")
+    }
+    return parts.joined(separator: ", ")
+  }
 
   func render() {
-    guard let button = item.button else { return }
-    let font = Self.font
-    let title = NSMutableAttributedString()
-    func add(_ text: String, _ color: NSColor, front: Bool = false) {
-      // The layer takes CGColors, resolved for the menu bar's light or dark appearance.
-      var cgColor = color.cgColor
-      button.effectiveAppearance.performAsCurrentDrawingAppearance { cgColor = color.cgColor }
-      var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: cgColor]
-      // The frontmost profile's account is underlined (brief §5, UI).
-      if front { attributes[.underlineStyle] = NSUnderlineStyle.thick.rawValue }
-      title.append(NSAttributedString(string: text, attributes: attributes))
-    }
-    if !model.openWarnings.isEmpty { add("⚠︎ ", .systemOrange) }
     let accounts = model.pollingAccounts
-    if accounts.isEmpty { add("◌ off", .secondaryLabelColor) }
-    for (index, account) in accounts.enumerated() {
-      if index > 0 { add("  ", .labelColor) }
+    let now = Date()
+    let next = accounts.map { account -> Mark in
       let state = model.usage[account]
-      let dot = model.profiles(on: account).first.map(model.color) ?? .secondaryLabelColor
-      let front =
-        switcher.frontmostProfile.map { id in model.profiles(on: account).contains { $0.id == id } } ?? false
-      add("●", dot)
-      guard let reading = state?.reading, let weekly = reading.weekly else {
-        add(" –", .secondaryLabelColor, front: front)
-        continue
+      let reading = state?.reading
+      return Mark(
+        label: model.label(account),
+        color: model.profiles(on: account).first.map(model.color) ?? .secondaryLabelColor,
+        weekly: reading?.weekly?.percent, fiveHour: reading?.fiveHour?.percent,
+        dim: state?.problem != nil || reading.map { Format.isStale($0, now: now) } ?? false,
+        front: switcher.frontmostProfile.map { id in model.profiles(on: account).contains { $0.id == id } }
+          ?? false)
+    }
+    let warning = !model.openWarnings.isEmpty
+    // Redraw only when something shown changes; a width change relayouts the menu bar.
+    guard next != shown || warning != showsWarning else { return }
+    shown = next
+    showsWarning = warning
+    draw()
+    applyLength()
+  }
+
+  private func draw() {
+    guard let button = item.button, let shown else { return }
+    let wanted = max(shown.count, 1)
+    while marks.count < wanted {
+      let layers = MarkLayers()
+      for layer in [layers.outer.layer, layers.inner.layer, layers.underline] {
+        button.layer?.addSublayer(layer)
       }
-      let dim = state?.problem != nil || Format.isStale(reading, now: Date())
-      let color: NSColor =
-        dim
-        ? .secondaryLabelColor
-        : weekly.percent >= 95 ? .systemRed : weekly.percent >= 80 ? .systemOrange : .labelColor
-      add(String(format: " %.0f%%", weekly.percent), color, front: front)
+      marks.append(layers)
     }
-    if model.mergeItems, model.showWorkItem, !model.file.watchedFolders.isEmpty {
-      let totals = projects.totals
-      add("  ⑂ \(totals.worktrees)·\(totals.branches)·\(totals.processes)", .labelColor)
+    while marks.count > wanted {
+      let layers = marks.removeLast()
+      for layer in [layers.outer.layer, layers.inner.layer, layers.underline] { layer.removeFromSuperlayer() }
     }
-    // Redraw the menu bar only when the title changes: each change relayouts it.
-    guard !title.isEqual(to: shownTitle) else { return }
-    shownTitle = title
+    let bounds = button.bounds
+    let flipped = button.isFlipped
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    titleLayer.string = title
+    var x: CGFloat = 6
+    warningLayer.isHidden = !showsWarning
+    if showsWarning {
+      var image: CGImage?
+      button.effectiveAppearance.performAsCurrentDrawingAppearance {
+        let configuration = NSImage.SymbolConfiguration(pointSize: Self.warningSize - 2, weight: .regular)
+          .applying(.init(paletteColors: [.systemOrange]))
+        image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Warning")?
+          .withSymbolConfiguration(configuration)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+      }
+      warningLayer.contents = image
+      warningLayer.frame = CGRect(
+        x: x, y: (bounds.height - Self.warningSize) / 2, width: Self.warningSize, height: Self.warningSize)
+      x += Self.warningSize + Self.gap
+    }
+    for (index, layers) in marks.enumerated() {
+      let mark = shown.indices.contains(index) ? shown[index] : nil
+      let center = CGPoint(x: x + Self.markSize / 2, y: bounds.midY)
+      layers.outer.place(center: center, flipped: flipped)
+      layers.inner.place(center: center, flipped: flipped)
+      var outer = NSColor.secondaryLabelColor.cgColor
+      var inner = outer
+      var track = outer
+      var front = outer
+      button.effectiveAppearance.performAsCurrentDrawingAppearance {
+        let base = mark.map { $0.dim ? NSColor.secondaryLabelColor : $0.color } ?? .secondaryLabelColor
+        outer = (mark?.dim == false ? RingLayer.tint(mark?.weekly ?? 0, base: base) : base).cgColor
+        inner = (mark?.dim == false ? RingLayer.tint(mark?.fiveHour ?? 0, base: base) : base).cgColor
+        track = NSColor.labelColor.withAlphaComponent(0.22).cgColor
+        front = NSColor.labelColor.cgColor
+      }
+      // No account polls: one dashed ring.
+      layers.outer.set(level: mark?.weekly.map { $0 / 100 }, color: outer, track: track)
+      layers.inner.set(level: mark?.fiveHour.map { $0 / 100 }, color: inner, track: track)
+      layers.inner.layer.isHidden = mark == nil
+      layers.underline.isHidden = mark?.front != true
+      layers.underline.backgroundColor = front
+      layers.underline.cornerRadius = 0.75
+      layers.underline.frame = CGRect(
+        x: x + 3, y: flipped ? bounds.maxY - 1.5 : 0, width: Self.markSize - 6, height: 1.5)
+      x += Self.markSize + Self.gap
+    }
     CATransaction.commit()
-    applyLength()
   }
 
   // MARK: Alerts

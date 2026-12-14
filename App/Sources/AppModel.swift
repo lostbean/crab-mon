@@ -5,7 +5,7 @@ import CrabMonSystem
 import Network
 
 /// The app's state: profiles, their account status, and usage per opted-in account.
-/// Everything the status items show comes from here.
+/// Everything the status item shows comes from here.
 @MainActor
 final class AppModel: ObservableObject {
   static let colors: [NSColor] = [
@@ -134,25 +134,6 @@ final class AppModel: ObservableObject {
     }
   }
 
-  var showWorkItem: Bool {
-    get { file.showWorkItem }
-    set {
-      file.showWorkItem = newValue
-      save()
-      notify()
-    }
-  }
-
-  /// One status item instead of three (brief §5, UI: hidden items on notched displays).
-  var mergeItems: Bool {
-    get { file.mergeItems }
-    set {
-      file.mergeItems = newValue
-      save()
-      notify()
-    }
-  }
-
   var notifyWarnings: Bool {
     get { file.notifyWarnings }
     set {
@@ -179,9 +160,6 @@ final class AppModel: ObservableObject {
       notify()
     }
   }
-
-  /// How many of crab-mon's status items the menu bar hides, from the last check.
-  @Published var hiddenItems = 0
 
   var showResourcesItem: Bool {
     get { file.showResourcesItem }

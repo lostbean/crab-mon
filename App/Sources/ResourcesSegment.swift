@@ -3,27 +3,22 @@ import CrabMonCore
 import CrabMonSystem
 
 /// CPU and memory at the trailing end of the Usage item, every 5 s (brief §5, UI and Sampling).
-/// Each reads like an account's figure: a mark where the account's dot sits, then the percentage,
-/// in the same font, on the same line, tinted amber from 80% and red from 95%. The mark is the
-/// metric's symbol and a small level bar.
+/// Each is the metric's symbol and a ring like an account's, tinted amber from 80% and red from 95%.
 ///
 /// Everything is drawn by layers: setting a status button's title costs ~30 ms of CPU per update
 /// (measured), a layer change ~1 ms, which keeps the closed-state budget (brief §3). The segment's
 /// width is fixed, so updates never relayout the menu bar.
 @MainActor
 final class ResourcesSegment {
-  private struct Gauge {
+  @MainActor private struct Gauge {
     let symbol: String
     let name: String
     let icon = CALayer()
-    let track = CALayer()
-    let fill = CALayer()
-    let text = CATextLayer()
+    let ring = RingLayer(radius: ResourcesSegment.radius, lineWidth: ResourcesSegment.lineWidth)
     var percent: Int?
   }
 
   private weak var button: NSStatusBarButton?
-  private let font = UsageStatusItem.font
   private var gauges = [
     Gauge(symbol: "cpu", name: "CPU"),
     Gauge(symbol: "memorychip", name: "memory"),
@@ -33,35 +28,24 @@ final class ResourcesSegment {
   private var appearanceObservation: NSKeyValueObservation?
 
   // Geometry, in points.
+  private static let radius: CGFloat = 5.5
+  private static let lineWidth: CGFloat = 2
   private let iconSize: CGFloat = 13
-  private let barSize = CGSize(width: 4, height: 11)
-  /// Room for "88%": the gauges are spaced by two digits, so the gaps match the Usage title's; a
-  /// rare "100%" runs into the gap after it.
-  private let textSlot: CGFloat
-  private let textWidth: CGFloat
-  /// The gap before the segment and between the gauges: the Usage title's own gap between accounts.
-  private let gap: CGFloat
+  private var ringSize: CGFloat { 2 * Self.radius + Self.lineWidth }
+  /// The gap before the segment and between the gauges: the Usage item's gap between accounts.
+  private let gap = UsageStatusItem.gap
 
   /// The segment's fixed width.
-  let width: CGFloat
+  var width: CGFloat { 2 * (gap + iconSize + 2 + ringSize) }
 
   init(button: NSStatusBarButton) {
     self.button = button
-    textSlot = ceil(NSAttributedString(string: "88%", attributes: [.font: font]).size().width)
-    textWidth = ceil(NSAttributedString(string: "100%", attributes: [.font: font]).size().width)
-    gap = ceil(NSAttributedString(string: "  ", attributes: [.font: font]).size().width)
-    let gaugeWidth = iconSize + 2 + barSize.width + 3 + textSlot
-    width = gap + gaugeWidth + gap + gaugeWidth + (textWidth - textSlot)
     button.wantsLayer = true
     let scale = NSScreen.main?.backingScaleFactor ?? 2
     for gauge in gauges {
       gauge.icon.contentsGravity = .resizeAspect
       gauge.icon.contentsScale = scale
-      gauge.track.cornerRadius = 1.5
-      gauge.track.masksToBounds = true
-      gauge.track.addSublayer(gauge.fill)
-      gauge.text.contentsScale = scale
-      for layer in [gauge.icon, gauge.track, gauge.text] { button.layer?.addSublayer(layer) }
+      for layer in [gauge.icon, gauge.ring.layer] { button.layer?.addSublayer(layer) }
     }
     appearanceObservation = button.observe(\.effectiveAppearance) { [weak self] _, _ in
       MainActor.assumeIsolated { self?.redrawAll() }
@@ -76,23 +60,20 @@ final class ResourcesSegment {
     self.timer = timer
   }
 
-  /// Places the gauges in the trailing `width` points of the button, on the Usage title's line.
+  /// Places the gauges in the `width` points before the button's trailing pad, centered on its
+  /// height.
   func layout() {
     guard let button else { return }
     let bounds = button.bounds
-    let lineHeight = UsageStatusItem.lineHeight
-    let lineY = (bounds.height - lineHeight) / 2
-    var x = bounds.maxX - width + gap
+    var x = bounds.maxX - UsageStatusItem.trailingPad - width
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     for gauge in gauges {
+      x += gap
       gauge.icon.frame = CGRect(x: x, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
       x += iconSize + 2
-      gauge.track.frame = CGRect(
-        x: x, y: (bounds.height - barSize.height) / 2, width: barSize.width, height: barSize.height)
-      x += barSize.width + 3
-      gauge.text.frame = CGRect(x: x, y: lineY, width: textWidth, height: lineHeight)
-      x += textSlot + gap
+      gauge.ring.place(center: CGPoint(x: x + ringSize / 2, y: bounds.midY), flipped: button.isFlipped)
+      x += ringSize
     }
     CATransaction.commit()
     redrawAll()
@@ -103,7 +84,7 @@ final class ResourcesSegment {
     timer?.invalidate()
     timer = nil
     for gauge in gauges {
-      for layer in [gauge.icon, gauge.track, gauge.text] { layer.removeFromSuperlayer() }
+      for layer in [gauge.icon, gauge.ring.layer] { layer.removeFromSuperlayer() }
     }
   }
 
@@ -129,41 +110,25 @@ final class ResourcesSegment {
     for index in gauges.indices { draw(index) }
   }
 
-  /// The Usage item's colors: amber from 80%, red from 95%.
-  private func color(_ percent: Int) -> NSColor {
-    percent >= 95 ? .systemRed : percent >= 80 ? .systemOrange : .labelColor
-  }
-
   private func draw(_ index: Int) {
     guard let button else { return }
     let gauge = gauges[index]
-    let percent = gauge.percent ?? 0
-    var fill = NSColor.labelColor.cgColor
-    var track = NSColor.labelColor.cgColor
-    var text = NSColor.labelColor.cgColor
+    var color = NSColor.labelColor.cgColor
+    var track = color
     var icon: CGImage?
     button.effectiveAppearance.performAsCurrentDrawingAppearance {
-      let tint = color(percent)
-      fill = tint.cgColor
+      color = RingLayer.tint(Double(gauge.percent ?? 0), base: .labelColor).cgColor
       track = NSColor.labelColor.withAlphaComponent(0.22).cgColor
-      text = (gauge.percent == nil ? NSColor.secondaryLabelColor : tint).cgColor
       let configuration = NSImage.SymbolConfiguration(pointSize: iconSize - 2, weight: .regular)
         .applying(.init(paletteColors: [.secondaryLabelColor]))
       icon = NSImage(systemSymbolName: gauge.symbol, accessibilityDescription: gauge.name)?
         .withSymbolConfiguration(configuration)?
         .cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
-    let level = barSize.height * CGFloat(percent) / 100
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     gauge.icon.contents = icon
-    gauge.track.backgroundColor = track
-    gauge.fill.backgroundColor = fill
-    // A flipped button's layers count y downwards; the bar fills from the bottom either way.
-    let y = button.isFlipped ? barSize.height - level : 0
-    gauge.fill.frame = CGRect(x: 0, y: y, width: barSize.width, height: level)
-    gauge.text.string = NSAttributedString(
-      string: gauge.percent.map { "\($0)%" } ?? "–", attributes: [.font: font, .foregroundColor: text])
+    gauge.ring.set(level: gauge.percent.map { Double($0) / 100 }, color: color, track: track)
     CATransaction.commit()
   }
 }

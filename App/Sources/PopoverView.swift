@@ -4,7 +4,7 @@ import CrabMonSystem
 import SwiftUI
 
 /// The dropdown (brief §5, UI): tabs, open warnings, then one card per account.
-/// Which tab the popover shows; the Work item opens it on Projects.
+/// Which tab the popover shows.
 @MainActor
 final class PopoverNav: ObservableObject {
   @Published var tab = PopoverView.Tab.accounts
@@ -127,9 +127,6 @@ struct AccountsTab: View {
     if let problem = model.storeProblem {
       Banner(
         icon: "exclamationmark.triangle", title: problem, detail: "crab-mon is leaving the file as it is.")
-    }
-    if model.hiddenItems > 0, !model.notchOfferDismissed {
-      NotchBanner(model: model)
     }
     ForEach(model.openWarnings, id: \.key) { warning in
       WarningBanner(model: model, warning: warning)
@@ -410,31 +407,6 @@ struct WarningBanner: View {
   }
 }
 
-/// Some of crab-mon's items do not fit next to the notch (brief §5, UI).
-struct NotchBanner: View {
-  @ObservedObject var model: AppModel
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Banner(
-        icon: "rectangle.topthird.inset.filled",
-        title: model.hiddenItems == 1
-          ? "One crab-mon item is hidden by the notch"
-          : "\(model.hiddenItems) crab-mon items are hidden by the notch",
-        detail: "Merge them into this one, or get a notification when a warning opens.")
-      HStack(spacing: 6) {
-        if !model.mergeItems { Button("Merge into one item") { model.mergeItems = true } }
-        if !model.notifyWarnings { Button("Notify me of warnings") { model.notifyWarnings = true } }
-        Button("Dismiss") { model.notchOfferDismissed = true }
-      }
-      .controlSize(.small)
-      .padding(.leading, 26)
-    }
-    .padding(10)
-    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
-  }
-}
-
 struct Banner: View {
   let icon: String
   let title: String
@@ -533,9 +505,6 @@ struct SettingsSection: View {
       Toggle(
         "Show CPU and memory in the menu bar",
         isOn: Binding(get: { model.showResourcesItem }, set: { model.showResourcesItem = $0 }))
-      Toggle(
-        "Show active worktrees in the menu bar",
-        isOn: Binding(get: { model.showWorkItem }, set: { model.showWorkItem = $0 }))
       HStack {
         Text("Active means changed within")
         Spacer()
@@ -545,9 +514,6 @@ struct SettingsSection: View {
           in: 1...90)
       }
       GitPathField(model: model)
-      Toggle(
-        "Merge into one menu bar item",
-        isOn: Binding(get: { model.mergeItems }, set: { model.mergeItems = $0 }))
       Toggle(
         "Notify me of warnings",
         isOn: Binding(get: { model.notifyWarnings }, set: { model.notifyWarnings = $0 }))

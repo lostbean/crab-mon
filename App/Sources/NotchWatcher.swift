@@ -1,16 +1,16 @@
 import AppKit
 import CrabMonCore
 
-/// Finds crab-mon status items the menu bar hides (brief §5, UI: hidden items on notched displays).
-/// It checks a few seconds after the items change, when the screens change, and when the popover
+/// Finds whether the menu bar hides crab-mon's item (brief §5, UI: hidden items on notched
+/// displays). It checks a few seconds after the item changes, when the screens change, and when the popover
 /// opens. It does not poll: other apps' items can push ours out at any time, and that is caught
 /// at the next of these moments.
 @MainActor
 final class NotchWatcher {
-  /// The items to check, the Usage item first.
-  var buttons: () -> [NSStatusBarButton?] = { [] }
-  /// Called with the number of hidden items and whether the Usage item is one of them.
-  var onCheck: ((Int, Bool) -> Void)?
+  /// The item to check.
+  var button: () -> NSStatusBarButton? = { nil }
+  /// Called with whether the item is hidden.
+  var onCheck: ((Bool) -> Void)?
   private var pending: DispatchWorkItem?
   private var observer: NSObjectProtocol?
 
@@ -20,7 +20,7 @@ final class NotchWatcher {
     ) { [weak self] _ in MainActor.assumeIsolated { self?.scheduleCheck() } }
   }
 
-  /// Waits for the menu bar to lay the items out before checking.
+  /// Waits for the menu bar to lay the item out before checking.
   func scheduleCheck(after seconds: Double = 3) {
     pending?.cancel()
     let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.check() } }
@@ -29,8 +29,7 @@ final class NotchWatcher {
   }
 
   func check() {
-    let hidden = buttons().map(Self.isHidden)
-    onCheck?(hidden.filter { $0 }.count, hidden.first ?? false)
+    onCheck?(Self.isHidden(button()))
   }
 
   static func isHidden(_ button: NSStatusBarButton?) -> Bool {

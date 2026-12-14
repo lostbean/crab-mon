@@ -2,7 +2,7 @@ import AppKit
 import CrabMonCore
 import CrabMonSystem
 
-/// Owns the model and the status items (brief §5, UI), and decides safe mode at launch
+/// Owns the model and the status item (brief §5, UI), and decides safe mode at launch
 /// (brief §5, Reliability).
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -14,11 +14,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var usageItem: UsageStatusItem?
   private var safeModeItem: SafeModeItem?
   private lazy var projects = ProjectsModel(settings: model)
-  private var workItem: WorkStatusItem?
   private let notch = NotchWatcher()
   private let notifier = WarningNotifier()
   private let updater = Updater()
-  private var offeredMerge = false
+  private var offeredNotify = false
+  private var lastHidden: Bool?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     let safeMode = journal.begin()
@@ -45,21 +45,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self?.usageItem?.render()
       self?.updateResourcesItem()
       self?.projects.settingsChanged()
-      self?.updateWorkItem()
       self?.releaseSettingsChanged()
     }
-    projects.onChange = { [weak self] in
-      self?.updateWorkItem()
-      if self?.model.mergeItems == true { self?.usageItem?.render() }
-    }
-    notch.buttons = { [weak self] in
-      guard let self else { return [] }
-      return [self.usageItem?.button]
-        + [self.workItem?.button].filter { $0 != nil }
-    }
-    notch.onCheck = { [weak self] hidden, usageHidden in
-      self?.itemsChecked(hidden: hidden, usageHidden: usageHidden)
-    }
+    notch.button = { [weak self] in self?.usageItem?.button }
+    notch.onCheck = { [weak self] hidden in self?.itemChecked(hidden: hidden) }
     model.onFirstRun = { [weak self] in
       DispatchQueue.main.async { MainActor.assumeIsolated { self?.showDiscovery() } }
     }
@@ -109,51 +98,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     updater.apply(checks: model.checkForUpdates)
   }
 
-  /// Offers, once per launch, to merge the items or notify of warnings when the Usage item itself
-  /// is hidden: then the popover, and its banner, cannot be reached.
-  private func itemsChecked(hidden: Int, usageHidden: Bool) {
-    if model.hiddenItems != hidden {
-      model.hiddenItems = hidden
-      NSLog(
-        "%@",
-        "crab-mon: \(hidden) status items hidden, usage item hidden: \(usageHidden), at \(usageItem?.button?.window?.frame ?? .zero)"
-      )
+  /// Offers, once per launch, warning notifications when the menu bar hides the item: then the
+  /// popover cannot be reached.
+  private func itemChecked(hidden: Bool) {
+    if lastHidden != hidden {
+      lastHidden = hidden
+      NSLog("%@", "crab-mon: item hidden: \(hidden), at \(usageItem?.button?.window?.frame ?? .zero)")
     }
-    guard usageHidden, !offeredMerge, !model.notchOfferDismissed else { return }
-    offeredMerge = true
+    guard hidden, !offeredNotify, !model.notifyWarnings, !model.notchOfferDismissed else { return }
+    offeredNotify = true
     let alert = NSAlert()
     alert.messageText = "The menu bar is hiding crab-mon"
     alert.informativeText =
-      "\(hidden == 1 ? "One of crab-mon's items doesn't" : "\(hidden) of crab-mon's items don't") fit "
-      + "next to the notch. Merge them into one item, or get a notification when a warning opens."
-    let merge = !model.mergeItems
-    if merge { alert.addButton(withTitle: "Merge into one item") }
+      "crab-mon's item doesn't fit next to the notch. Get a notification when a warning opens, or "
+      + "make room by removing other menu bar items."
     alert.addButton(withTitle: "Notify me of warnings")
     alert.addButton(withTitle: "Not now")
     NSApp.activate()
-    switch (alert.runModal(), merge) {
-    case (.alertFirstButtonReturn, true): model.mergeItems = true
-    case (.alertFirstButtonReturn, false), (.alertSecondButtonReturn, true): model.notifyWarnings = true
-    default: model.notchOfferDismissed = true
+    if alert.runModal() == .alertFirstButtonReturn {
+      model.notifyWarnings = true
+    } else {
+      model.notchOfferDismissed = true
     }
-  }
-
-  /// Shown while the setting is on and at least one folder is watched.
-  private func updateWorkItem() {
-    let wanted = model.showWorkItem && !model.file.watchedFolders.isEmpty && !model.mergeItems
-    if wanted, workItem == nil {
-      let item = WorkStatusItem()
-      item.onClick = { [weak self, weak item] in self?.usageItem?.toggle(anchor: item?.button, tab: .projects)
-      }
-      workItem = item
-      notch.scheduleCheck()
-    } else if !wanted, let item = workItem {
-      item.remove()
-      workItem = nil
-      notch.scheduleCheck()
-    }
-    let totals = projects.totals
-    workItem?.render(worktrees: totals.worktrees, branches: totals.branches, processes: totals.processes)
   }
 
   private func showProfiles() {

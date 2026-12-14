@@ -120,7 +120,18 @@ import Testing
       return
     }
     #expect(file.version == 4)
-    #expect(!file.mergeItems && !file.notifyWarnings && !file.checkForUpdates && !file.notchOfferDismissed)
+    #expect(!file.notifyWarnings && !file.checkForUpdates && !file.notchOfferDismissed)
+  }
+
+  @Test func droppedItemSwitchesAreReadPastAndNotWrittenBack() throws {
+    let v4 = #"{"version":4,"profiles":[],"showWorkItem":false,"mergeItems":true,"notifyWarnings":true}"#
+    guard case .success(let file) = SettingsFile.decode(Data(v4.utf8)) else {
+      Issue.record("a v4 file with the dropped switches must decode")
+      return
+    }
+    #expect(file.notifyWarnings)
+    let written = String(decoding: try JSONEncoder().encode(file), as: UTF8.self)
+    #expect(!written.contains("showWorkItem") && !written.contains("mergeItems"))
   }
 
   @Test func newerFileIsLeftByteForByte() throws {

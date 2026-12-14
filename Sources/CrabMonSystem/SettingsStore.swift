@@ -3,8 +3,9 @@ import Foundation
 
 /// crab-mon's settings file (brief §5, Reliability): versioned JSON under crab-mon's own folder,
 /// written atomically with 0600. Version 1 was profiles.json (W3–W4); version 2 adds the settings;
-/// version 3 adds watched folders, the git path, the active window and the Work item switch;
-/// version 4 adds merging the items, warning notifications and update checks, all off.
+/// version 3 adds watched folders, the git path, the active window and a Work item switch, no
+/// longer read since the Work item was dropped; version 4 adds warning notifications and update
+/// checks, both off.
 public struct SettingsFile: Codable, Equatable, Sendable {
   public static let currentVersion = 4
 
@@ -25,21 +26,18 @@ public struct SettingsFile: Codable, Equatable, Sendable {
   public var gitPath: String?
   /// "Active" means changed within this many days.
   public var activeDays: Int
-  public var showWorkItem: Bool
-  /// One status item instead of three, for menu bars the notch crowds (brief §5, UI).
-  public var mergeItems: Bool
   /// Opt-in notifications for open warnings.
   public var notifyWarnings: Bool
   /// Opt-in Sparkle update checks; release builds only (brief §4, Distribution).
   public var checkForUpdates: Bool
-  /// The offer to merge hidden items was declined; it is not shown again.
+  /// The offer made when the notch hides the item was declined; it is not shown again.
   public var notchOfferDismissed: Bool
 
   public init(
     profiles: [Profile] = [], accountLabels: [String: String] = [:], acknowledgedWarnings: [String] = [],
     usagePolling: [String] = [], idlePollMinutes: Int = PollCadence.defaultIdleMinutes,
     showResourcesItem: Bool = true, watchedFolders: [WatchedFolder] = [], gitPath: String? = nil,
-    activeDays: Int = Activity.defaultDays, showWorkItem: Bool = true, mergeItems: Bool = false,
+    activeDays: Int = Activity.defaultDays,
     notifyWarnings: Bool = false, checkForUpdates: Bool = false, notchOfferDismissed: Bool = false
   ) {
     version = Self.currentVersion
@@ -52,8 +50,6 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     self.watchedFolders = watchedFolders
     self.gitPath = gitPath
     self.activeDays = activeDays
-    self.showWorkItem = showWorkItem
-    self.mergeItems = mergeItems
     self.notifyWarnings = notifyWarnings
     self.checkForUpdates = checkForUpdates
     self.notchOfferDismissed = notchOfferDismissed
@@ -72,8 +68,6 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     watchedFolders = try c.decodeIfPresent([WatchedFolder].self, forKey: .watchedFolders) ?? []
     gitPath = try c.decodeIfPresent(String.self, forKey: .gitPath)
     activeDays = try c.decodeIfPresent(Int.self, forKey: .activeDays) ?? Activity.defaultDays
-    showWorkItem = try c.decodeIfPresent(Bool.self, forKey: .showWorkItem) ?? true
-    mergeItems = try c.decodeIfPresent(Bool.self, forKey: .mergeItems) ?? false
     notifyWarnings = try c.decodeIfPresent(Bool.self, forKey: .notifyWarnings) ?? false
     checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? false
     notchOfferDismissed = try c.decodeIfPresent(Bool.self, forKey: .notchOfferDismissed) ?? false
