@@ -2,7 +2,7 @@ import AppKit
 import CrabMonCore
 import CrabMonSystem
 
-/// Owns the model and the status items (brief §5, UI), and decides safe mode at launch
+/// Owns the model and the status item (brief §5, UI), and decides safe mode at launch
 /// (brief §5, Reliability).
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -12,10 +12,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private let profilesWindow = ProfilesWindowController()
   private lazy var switcher = Switcher(model: model)
   private var usageItem: UsageStatusItem?
-  private var resourcesItem: ResourcesStatusItem?
   private var safeModeItem: SafeModeItem?
   private lazy var projects = ProjectsModel(settings: model)
-  private var workItem: WorkStatusItem?
+  private let notch = NotchWatcher()
+  private let notifier = WarningNotifier()
+  private let updater = Updater()
+  private var offeredNotify = false
+  private var lastHidden: Bool?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     let safeMode = journal.begin()
@@ -35,14 +38,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let usageItem = UsageStatusItem(model: model, switcher: switcher, projects: projects)
     usageItem.onDiscover = { [weak self] in self?.showDiscovery() }
     usageItem.onProfiles = { [weak self] in self?.showProfiles() }
+    usageItem.onOpen = { [weak self] in self?.notch.check() }
+    if Updater.isAvailable { usageItem.onCheckUpdates = { [weak self] in self?.updater.checkNow() } }
     self.usageItem = usageItem
     model.onChange = { [weak self] in
       self?.usageItem?.render()
       self?.updateResourcesItem()
       self?.projects.settingsChanged()
-      self?.updateWorkItem()
+      self?.releaseSettingsChanged()
     }
-    projects.onChange = { [weak self] in self?.updateWorkItem() }
+    notch.button = { [weak self] in self?.usageItem?.button }
+    notch.onCheck = { [weak self] hidden in self?.itemChecked(hidden: hidden) }
     model.onFirstRun = { [weak self] in
       DispatchQueue.main.async { MainActor.assumeIsolated { self?.showDiscovery() } }
     }
@@ -51,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.start()
     updateResourcesItem()
     projects.settingsChanged()
+    releaseSettingsChanged()
+    notch.scheduleCheck()
     switcher.onChange = { [weak usageItem] in usageItem?.render() }
     switcher.start()
     #if DEBUG
@@ -82,29 +90,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationWillTerminate(_ notification: Notification) { journal.markCleanExit() }
 
-  private func updateResourcesItem() {
-    if model.showResourcesItem, resourcesItem == nil {
-      resourcesItem = ResourcesStatusItem()
-    } else if !model.showResourcesItem, let item = resourcesItem {
-      item.remove()
-      resourcesItem = nil
-    }
+  /// CPU and memory are part of the Usage item (the user's call in W8), shown while the setting is on.
+  private func updateResourcesItem() { usageItem?.showResources(model.showResourcesItem) }
+
+  private func releaseSettingsChanged() {
+    notifier.update(model: model)
+    updater.apply(checks: model.checkForUpdates)
   }
 
-  /// Shown while the setting is on and at least one folder is watched.
-  private func updateWorkItem() {
-    let wanted = model.showWorkItem && !model.file.watchedFolders.isEmpty
-    if wanted, workItem == nil {
-      let item = WorkStatusItem()
-      item.onClick = { [weak self, weak item] in self?.usageItem?.toggle(anchor: item?.button, tab: .projects)
-      }
-      workItem = item
-    } else if !wanted, let item = workItem {
-      item.remove()
-      workItem = nil
+  /// Offers, once per launch, warning notifications when the menu bar hides the item: then the
+  /// popover cannot be reached.
+  private func itemChecked(hidden: Bool) {
+    if lastHidden != hidden {
+      lastHidden = hidden
+      NSLog("%@", "crab-mon: item hidden: \(hidden), at \(usageItem?.button?.window?.frame ?? .zero)")
     }
-    let totals = projects.totals
-    workItem?.render(worktrees: totals.worktrees, branches: totals.branches, processes: totals.processes)
+    guard hidden, !offeredNotify, !model.notifyWarnings, !model.notchOfferDismissed else { return }
+    offeredNotify = true
+    let alert = NSAlert()
+    alert.messageText = "The menu bar is hiding crab-mon"
+    alert.informativeText =
+      "crab-mon's item doesn't fit next to the notch. Get a notification when a warning opens, or "
+      + "make room by removing other menu bar items."
+    alert.addButton(withTitle: "Notify me of warnings")
+    alert.addButton(withTitle: "Not now")
+    NSApp.activate()
+    if alert.runModal() == .alertFirstButtonReturn {
+      model.notifyWarnings = true
+    } else {
+      model.notchOfferDismissed = true
+    }
   }
 
   private func showProfiles() {

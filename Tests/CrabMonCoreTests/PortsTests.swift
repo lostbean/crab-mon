@@ -14,6 +14,11 @@ import Testing
     #expect(ProcessKind.classify(executable: "/opt/homebrew/bin/node", argv: ["node", "server.js"]) == .node)
     #expect(ProcessKind.classify(executable: "/x/erts-15/bin/beam.smp", argv: ["beam.smp"]) == .beam)
     #expect(ProcessKind.classify(executable: "/usr/bin/python3", argv: ["python3"]) == .other)
+    // The native install names its binary after the version; argv[0] still says claude.
+    #expect(
+      ProcessKind.classify(
+        executable: "/Users/u/.local/share/claude/versions/2.1.346", argv: ["claude", "mcp"])
+        == .claude)
   }
 
   @Test func countsByWorktree() {

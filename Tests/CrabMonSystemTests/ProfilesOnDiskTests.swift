@@ -113,6 +113,27 @@ import Testing
     #expect(store.load() == .loaded(file))
   }
 
+  @Test func versionThreeGetsTheReleaseSwitchesOff() throws {
+    let v3 = #"{"version":3,"profiles":[],"watchedFolders":[],"activeDays":7,"showWorkItem":true}"#
+    guard case .success(let file) = SettingsFile.decode(Data(v3.utf8)) else {
+      Issue.record("v3 must decode")
+      return
+    }
+    #expect(file.version == 4)
+    #expect(!file.notifyWarnings && !file.checkForUpdates && !file.notchOfferDismissed)
+  }
+
+  @Test func droppedItemSwitchesAreReadPastAndNotWrittenBack() throws {
+    let v4 = #"{"version":4,"profiles":[],"showWorkItem":false,"mergeItems":true,"notifyWarnings":true}"#
+    guard case .success(let file) = SettingsFile.decode(Data(v4.utf8)) else {
+      Issue.record("a v4 file with the dropped switches must decode")
+      return
+    }
+    #expect(file.notifyWarnings)
+    let written = String(decoding: try JSONEncoder().encode(file), as: UTF8.self)
+    #expect(!written.contains("showWorkItem") && !written.contains("mergeItems"))
+  }
+
   @Test func newerFileIsLeftByteForByte() throws {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let newer = Data(#"{"version":9,"somethingNew":true}"#.utf8)

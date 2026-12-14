@@ -4,7 +4,7 @@ import CrabMonSystem
 import SwiftUI
 
 /// The dropdown (brief §5, UI): tabs, open warnings, then one card per account.
-/// Which tab the popover shows; the Work item opens it on Projects.
+/// Which tab the popover shows.
 @MainActor
 final class PopoverNav: ObservableObject {
   @Published var tab = PopoverView.Tab.accounts
@@ -46,7 +46,9 @@ struct PopoverView: View {
           case .accounts: AccountsTab(model: model, actions: actions) { tab = .diagnostics }
           case .projects: ProjectsTab(projects: projects, model: model)
           case .ports: PortsTab(projects: projects)
-          case .system: SystemTab(model: model)
+          case .system:
+            SystemTab(model: model)
+            SettingsSection(model: model, updates: actions.updates)
           case .diagnostics: DiagnosticsTab(model: model, projects: projects)
           }
         }
@@ -82,6 +84,13 @@ struct PopoverActions {
   let profiles: () -> Void
   let turnOnPolling: (AccountID) -> Void
   let rename: (AccountID) -> Void
+  let updates: UpdateActions
+}
+
+/// "Check now", set once the updater exists; nil in builds that cannot update themselves.
+@MainActor
+final class UpdateActions {
+  var checkUpdates: (() -> Void)?
 }
 
 // MARK: Accounts
@@ -477,6 +486,7 @@ struct SystemTab: View {
 /// The closed list of settings (brief §5, UI).
 struct SettingsSection: View {
   @ObservedObject var model: AppModel
+  let updates: UpdateActions
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -495,9 +505,6 @@ struct SettingsSection: View {
       Toggle(
         "Show CPU and memory in the menu bar",
         isOn: Binding(get: { model.showResourcesItem }, set: { model.showResourcesItem = $0 }))
-      Toggle(
-        "Show active worktrees in the menu bar",
-        isOn: Binding(get: { model.showWorkItem }, set: { model.showWorkItem = $0 }))
       HStack {
         Text("Active means changed within")
         Spacer()
@@ -507,6 +514,18 @@ struct SettingsSection: View {
           in: 1...90)
       }
       GitPathField(model: model)
+      Toggle(
+        "Notify me of warnings",
+        isOn: Binding(get: { model.notifyWarnings }, set: { model.notifyWarnings = $0 }))
+      if let check = updates.checkUpdates {
+        HStack {
+          Toggle(
+            "Check for updates daily",
+            isOn: Binding(get: { model.checkForUpdates }, set: { model.checkForUpdates = $0 }))
+          Spacer()
+          Button("Check now", action: check).controlSize(.small)
+        }
+      }
     }
   }
 }

@@ -39,7 +39,9 @@ It stays within a measured resource budget. If it works, multi-account users sto
   - On a clean macOS user account with Claude's defaults, first run proposes exactly one profile and needs no edits.
   - On other layouts, everything comes from discovery or Settings: non-default dirs, Code-only, Desktop-only, API-key login, a Desktop app outside `/Applications`.
 - **Budget**, per architecture:
-  - dropdown closed: average CPU < 0.5% of one core, physical footprint < 60 MB (RSS also counts shared system libraries; measured 21 MB footprint against 70 MB RSS in W2), average wakeups ≤ 1/s, no `git status`;
+  - dropdown closed: average CPU < 0.5% of one core, average wakeups ≤ 1/s, no `git status`, and physical footprint (RSS also counts shared system libraries; measured 21 MB footprint against 70 MB RSS in W2):
+    - < 40 MB until the dropdown is first opened;
+    - < 80 MB once every tab has been shown. The first drawing of each tab leaves memory in Apple's frameworks (Swift type metadata, method caches, text and SF Symbol caches, graphics buffers) that lasts as long as the process. Closing the dropdown or releasing its views gives none of it back. Measured on the Release build in W8: 27 MB before the first opening, 58 MB after every tab, 76 MB at the peak of a 9 h trace with daily use;
   - dropdown open: CPU < 3%, physical footprint < 80 MB.
 - **Robustness.**
   - No child process outlives its deadline, and none is left 10 s after the popover closes.
@@ -66,15 +68,17 @@ It stays within a measured resource budget. If it works, multi-account users sto
 ### Platform
 
 - macOS 14 or later, universal binary (arm64 and x86_64).
-- Swift, AppKit, three `NSStatusItem`s with `NSPopover` hosting SwiftUI.
+- Swift, AppKit, two `NSStatusItem`s with `NSPopover` hosting SwiftUI.
 - Unsandboxed.
 - The bundle id and release signing team are fixed for the app's life.
 
 ### Distribution
 
 - A public source repo (`lostbean/crab-mon` on GitHub) that builds with Xcode.
-- A Developer ID signed, notarized release on GitHub Releases.
-- Updates through Sparkle 2 with EdDSA-signed appcasts. Checking for updates is opt-in, and the updater is off in source builds.
+- A Developer ID signed, notarized release on GitHub Releases. Pushing a `v*` tag runs the release workflow, which calls `scripts/release.sh`. The script builds a universal app with the hardened runtime and a timestamped signature, notarizes and staples it, and writes the appcast. It runs the same way on a Mac that has the identity. Without notary credentials or a Sparkle key it skips those steps and says so.
+- Source builds are ad-hoc signed without the hardened runtime: under it, library validation refuses the ad-hoc signed Sparkle.framework and the app does not launch.
+- Updates through Sparkle 2 (2.11.0) with EdDSA-signed appcasts. The appcast is an asset of the latest release, so the feed URL is fixed. Checking for updates is opt-in, and the updater is off in source builds: their Info.plist carries no feed URL or public key, so it never starts.
+- The release workflow's secrets: the Developer ID certificate and its password, an App Store Connect API key for notarization, and the Sparkle private key. Its variables: the team ID and the Sparkle public key.
 - A Homebrew cask later.
 
 ### Usage source and the terms risk
@@ -182,7 +186,7 @@ Each state shows one line of next step and a link to Diagnostics.
 - git readers run against generated repos (reftable, submodules, sparse, bare, linked worktree, dubious ownership);
 - discovery runs against a fake Claude install tree;
 - the parsers are fuzzed;
-- a nightly job runs the contract fixtures against the latest Claude Code, native and npm.
+- a nightly job installs the latest Claude Code, native and npm, starts it signed out in an empty config dir (`claude mcp serve`), and checks with `crab-probe --contract-pid` that crab-mon still recognizes the process: its install-layout rule and its process kind.
 
 ### First build task (2-day time box; done, results in `probe-findings.md`)
 
@@ -264,7 +268,7 @@ These are guesses:
 
 - From each config dir's `sessions/<pid>.json`, kept only while the PID is alive and its `procStart` matches.
 - Embedded sessions are mapped by process ancestry to their Desktop main process, then to its data dir.
-- Claude processes with no session file are counted as "unmapped" by an ordered rule list. The rules match on the exe glob, the argv[0] basename and the argv[1] glob.
+- Claude processes with no session file are counted as "unmapped" by an ordered rule list. The rules match on the exe glob, the argv[0] basename and the argv[1] glob. npm releases from late 2026 ship a native binary at `@anthropic-ai/claude-code/bin/` instead of running node on a script; both layouts count as npm.
 - Only the current uid's processes are considered. No environment is read.
 
 ### Watched checkouts
@@ -283,32 +287,36 @@ These are guesses:
 
 ### Processes and ports
 
-- Processes whose cwd is inside a watched worktree are grouped as `claude`, `node`, `beam.smp`, other, by the executable's name; node running the claude-code package counts as `claude`. The count comes from a 60 s pass that runs only while checkouts are watched, reads each process's cwd through libproc, and reads argv only for processes inside a worktree.
+- Processes whose cwd is inside a watched worktree are grouped as `claude`, `node`, `beam.smp`, other, by the executable's name or argv[0]'s basename: the native install names its binary after the version. node running the claude-code package counts as `claude`. The count comes from a 60 s pass that runs only while checkouts are watched, reads each process's cwd through libproc, and reads argv only for processes inside a worktree.
 - Ports: the user's own listening TCP sockets via libproc, on tab open and on refresh. There is no count of other owners.
 - The Ports tab groups listeners by worktree, then by process. Worktrees with fixed ports come first, processes outside every worktree last. Ports in the dynamic range (49152–65535) are counted, not listed, and processes holding only those fold into one line per group: on the author's machine one BEAM node held over 1,400. A port reachable from other machines is marked; clicking a port opens `http://localhost:<port>`.
 
 ### UI
 
-- Three toggleable status items:
-  1. Usage: the weekly % per opted-in account, frontmost highlighted, "off" when polling is off.
-  2. Resources: CPU and memory.
-  3. Work: active worktrees, active branches and processes running inside them, as `worktrees·branches·processes`. It shows while a folder is watched; clicking it opens the dropdown on Projects.
-- Hidden items on notched displays are detected. crab-mon offers to merge them, or opt-in notifications for warnings.
-- The Usage item shows a colored dot and the weekly % per opted-in account, amber from 80% and red from 95%, dimmed when stale or failing, with ⚠︎ while a warning is open.
+- One status item, the author's call in W8: Claude usage, then CPU and memory while that setting is on. Worktrees, branches and ports live only in the dropdown.
+- The item draws levels, not numbers:
+  - each opted-in account is a ring pair in its profile's color, the outer ring the week and the inner one the 5-hour window, each amber from 80% and red from 95%;
+  - a ring pair is gray when its reading is stale or failing, and a ring is dashed while it has no reading;
+  - the frontmost profile's account is underlined, one dashed ring stands for polling off, and ⚠︎ leads while a warning is open;
+  - CPU and memory are each a symbol and a ring, sampled every 5 s.
+- The exact figures are in the item's accessibility label and in the dropdown. Everything is drawn by layers, at a fixed width per account, so updates never relayout the menu bar.
+- A hidden item on a notched display is detected by geometry, not window occlusion: it is hidden when it has no window, lies off its screen, or starts left of the menu bar area right of the notch. The check runs a few seconds after the item appears, when the screens change, and when the popover opens; it does not poll.
+- While the item is hidden the popover can't be reached, so an alert offers warning notifications once per launch. Declining stops the offer for good.
+- Warning notifications post each open warning once per launch.
 - The dropdown is a popover (W3), not a native menu:
   - open warnings come first, as banners with their fix and Re-pin and Dismiss buttons;
   - one card per account with polling on: 5-hour and weekly bars, one line saying when the limit is hit at this pace or when the week resets, the reading's age, any problem with its next step, and a Code and a Desktop chip per profile, amber when that half drifts;
   - an account with polling off is one dashed row with a Turn on button;
   - accounts have user names; two accounts with one name are told apart by their ID's last 4 characters.
 - Dropdown tabs: Accounts, Projects, Ports, System, Diagnostics. A tab appears once its wave is built. A problem line links to Diagnostics; while offline, a banner says figures resume when the network is back.
-- Settings is a closed list, in the System tab: the idle fetch interval, whether the CPU and memory item and the Work item show, the active window in days, and the git path. Watched folders are edited in the Projects tab.
+- Settings is a closed list, in the System tab: the idle fetch interval, whether CPU and memory show, the active window in days, the git path, warning notifications, and, in release builds, daily update checks with a Check now button. Watched folders are edited in the Projects tab.
 - First run: discovery, then confirm, then add watched folders.
 - "Active" means changed within 7 days, adjustable.
 
 ### Reliability
 
 - Safe mode after 2 launches in a row that ended within 30 s without a clean quit. Safe mode runs no source and shows one item that says why, with Copy diagnostics and Start normally. `launches.json` keeps the last 10 launches.
-- Versioned settings in `settings.json`, backed up to `backups/` before each migration (version 1 was `profiles.json`; version 3 adds watched folders). A newer or unreadable file is refused and left untouched.
+- Versioned settings in `settings.json`, backed up to `backups/` before each migration (version 1 was `profiles.json`; version 3 adds watched folders; version 4 adds merging, notifications and update checks, all off). A newer or unreadable file is refused and left untouched.
 - Each source runs on its own queue. A pass running past 10 s marks the source timed out, and no second pass starts until it returns.
 - Child processes run in their own process group, are killed as a group at their timeout, and are counted while alive; Diagnostics shows any still alive.
 - Parsers never crash on external data.
@@ -348,7 +356,7 @@ The report is redacted: the home folder shows as `~`, account IDs as short hashe
 - **Reading process environments for session mapping:** they hold tokens, and session files plus process ancestry give the same mapping.
 - **A privileged helper for other users' ports:** a root daemon only to name sockets.
 - **Counting other owners' listeners:** it needs a second port mechanism.
-- **Forking CodexBar:** profiles, switching, project monitoring and three status items don't fit its structure.
+- **Forking CodexBar:** profiles, switching and project monitoring don't fit its structure.
 - **Dropping Mac load in favor of Stats (contested):** the user wants it, and it is the cheapest source.
 - **`MenuBarExtra`:** three independent items with their own popover sizing are hard to drive from it.
 - **Rust with Tauri:** a webview per popover costs tens of MB.
@@ -356,8 +364,11 @@ The report is redacted: the home folder shows as `~`, account IDs as short hashe
 - **The Mac App Store:** the sandbox forbids reading other processes and other apps' files, and spawning `security`.
 - **Polling on by default:** a terms risk the user hasn't chosen.
 - **A go/no-go gate before part 2 (contested):** the user wants it all built.
-- **A combined single status item:** the whole app would vanish on a notched display. Mitigated by occlusion detection instead.
+- **Separate status items for usage, resources and work:** first chosen so the notch could hide only part of the app. Reversed by the author in W8, who kept only usage and resources in the bar; drawn as rings, the item is under half its former width.
+- **Percentages in the menu bar:** the author chose rings over figures in W8. Mocked and set aside: twin level bars, stacked meters, and battery capsules with a CPU trace.
 - **A per-process "language servers" group:** a name list that rots.
+- **A popover in a helper process that quits on close:** it would give back the memory each tab's first drawing leaves, but it costs a few hundred milliseconds per opening and an IPC boundary for every view. The author restated the closed budget instead in W8.
+- **One closed-state footprint figure of 60 MB:** it assumed memory returns when the dropdown closes. Apple's frameworks keep what each tab's first drawing allocates, so the 9 h trace reached 76 MB with no leak.
 
 ## 7. Open questions
 

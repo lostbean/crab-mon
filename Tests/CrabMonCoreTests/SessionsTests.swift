@@ -54,6 +54,10 @@ import Testing
       process(
         400, exe: "/opt/homebrew/bin/node",
         argv: ["node", "/lib/node_modules/@anthropic-ai/claude-code/cli.js"]),
+      // npm releases from late 2026 ship a native binary inside the package.
+      process(
+        500, exe: "/p/node_modules/@anthropic-ai/claude-code/bin/claude.exe",
+        argv: ["/p/node_modules/.bin/claude", "mcp"]),
     ]
     let map = SessionMap.build(
       recordsByConfigDir: [
@@ -63,6 +67,6 @@ import Testing
     #expect(map.sessions.map(\.pid) == [110, 200])
     #expect(map.sessions.allSatisfy { $0.profileID == work.id })
     #expect(map.count(for: def.id) == 0)
-    #expect(map.unmapped == ["Claude Code (native)": 1, "Claude Code (npm)": 1])
+    #expect(map.unmapped == ["Claude Code (native)": 1, "Claude Code (npm)": 2])
   }
 }

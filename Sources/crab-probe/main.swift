@@ -31,8 +31,71 @@ func accountHash(_ path: String) -> String {
 }
 func mtime(_ path: String) -> Date? { (try? fm.attributesOfItem(atPath: path))?[.modificationDate] as? Date }
 
-print("crab-probe \(CrabMonCore.version) — \(ISO8601DateFormatter().string(from: now))")
-print("macOS \(Foundation.ProcessInfo.processInfo.operatingSystemVersionString)\n")
+if !CommandLine.arguments.contains("--rusage") {
+  print("crab-probe \(CrabMonCore.version) — \(ISO8601DateFormatter().string(from: now))")
+  print("macOS \(Foundation.ProcessInfo.processInfo.operatingSystemVersionString)\n")
+}
+
+// N. Resource sample (W8): `crab-probe --rusage <pid>` prints one CSV line for the budget trace:
+// unix time, CPU seconds, package idle wakeups, interrupt wakeups, physical footprint in bytes,
+// live child processes.
+if let flag = CommandLine.arguments.firstIndex(of: "--rusage"),
+  flag + 1 < CommandLine.arguments.count, let pid = Int32(CommandLine.arguments[flag + 1])
+{
+  var info = rusage_info_v4()
+  let status = withUnsafeMutablePointer(to: &info) {
+    $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
+  }
+  guard status == 0 else {
+    FileHandle.standardError.write(Data("no such process\n".utf8))
+    exit(1)
+  }
+  var timebase = mach_timebase_info_data_t()
+  mach_timebase_info(&timebase)
+  let ticks = Double(info.ri_user_time + info.ri_system_time)
+  let cpuSeconds = ticks * Double(timebase.numer) / Double(timebase.denom) / 1e9
+  let children = ProcessTable.currentUser(details: false).filter { $0.parentPID == pid }.count
+  print(
+    "\(Int(Date().timeIntervalSince1970)),\(String(format: "%.3f", cpuSeconds)),\(info.ri_pkg_idle_wkups),"
+      + "\(info.ri_interrupt_wkups),\(info.ri_phys_footprint),\(children)")
+  exit(0)
+}
+
+// M. Contract mode (W8): `crab-probe --contract-pid <pid> --expect "<rule label>"`. The nightly job
+// starts the latest Claude Code, native or npm, and checks that crab-mon still recognizes its process:
+// the first matching install-layout rule and the process kind. Exits 1 on a mismatch.
+if let flag = CommandLine.arguments.firstIndex(of: "--contract-pid"),
+  flag + 1 < CommandLine.arguments.count, let pid = Int32(CommandLine.arguments[flag + 1])
+{
+  let expected = CommandLine.arguments.firstIndex(of: "--expect").flatMap {
+    $0 + 1 < CommandLine.arguments.count ? CommandLine.arguments[$0 + 1] : nil
+  }
+  print("## M. Contract for pid \(pid)")
+  guard let running = ProcessTable.currentUser().first(where: { $0.pid == pid }) else {
+    print("  FAIL: no such process of the current user")
+    exit(1)
+  }
+  let argv = running.args?.argv ?? []
+  let entry = ProcessEntry(
+    pid: pid, parentPID: running.parentPID, startTime: running.startTime,
+    executablePath: running.executablePath, argv: argv)
+  let rule = UnmappedRule.builtIn.first { $0.matches(entry) }?.label
+  let kind = ProcessKind.classify(executable: running.executablePath, argv: argv)
+  print("  executable: \(tilde(running.executablePath ?? "?"))")
+  print("  argv[0..1]: \(argv.prefix(2).map { tilde($0) })")
+  print("  rule: \(rule ?? "none"), kind: \(kind.rawValue)")
+  var failed = false
+  if let expected, rule != expected {
+    print("  FAIL: expected rule \(expected)")
+    failed = true
+  }
+  if kind != .claude {
+    print("  FAIL: expected kind claude")
+    failed = true
+  }
+  print(failed ? "  contract broken" : "  contract holds")
+  exit(failed ? 1 : 0)
+}
 
 // A. Keychain items (names and dates only)
 print("## A. Keychain items")

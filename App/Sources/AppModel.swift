@@ -5,7 +5,7 @@ import CrabMonSystem
 import Network
 
 /// The app's state: profiles, their account status, and usage per opted-in account.
-/// Everything the status items show comes from here.
+/// Everything the status item shows comes from here.
 @MainActor
 final class AppModel: ObservableObject {
   static let colors: [NSColor] = [
@@ -134,10 +134,28 @@ final class AppModel: ObservableObject {
     }
   }
 
-  var showWorkItem: Bool {
-    get { file.showWorkItem }
+  var notifyWarnings: Bool {
+    get { file.notifyWarnings }
     set {
-      file.showWorkItem = newValue
+      file.notifyWarnings = newValue
+      save()
+      notify()
+    }
+  }
+
+  var checkForUpdates: Bool {
+    get { file.checkForUpdates }
+    set {
+      file.checkForUpdates = newValue
+      save()
+      notify()
+    }
+  }
+
+  var notchOfferDismissed: Bool {
+    get { file.notchOfferDismissed }
+    set {
+      file.notchOfferDismissed = newValue
       save()
       notify()
     }
