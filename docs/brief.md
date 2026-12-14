@@ -39,8 +39,8 @@ It stays within a measured resource budget. If it works, multi-account users sto
   - On a clean macOS user account with Claude's defaults, first run proposes exactly one profile and needs no edits.
   - On other layouts, everything comes from discovery or Settings: non-default dirs, Code-only, Desktop-only, API-key login, a Desktop app outside `/Applications`.
 - **Budget**, per architecture:
-  - dropdown closed: average CPU < 0.5% of one core, RSS < 60 MB, average wakeups ≤ 1/s, no `git status`;
-  - dropdown open: CPU < 3%, RSS < 80 MB.
+  - dropdown closed: average CPU < 0.5% of one core, physical footprint < 60 MB (RSS also counts shared system libraries; measured 21 MB footprint against 70 MB RSS in W2), average wakeups ≤ 1/s, no `git status`;
+  - dropdown open: CPU < 3%, physical footprint < 80 MB.
 - **Robustness.**
   - No child process outlives its deadline, and none is left 10 s after the popover closes.
   - Every failure class shows its own state.
@@ -232,7 +232,7 @@ These are guesses:
 
 ### Account check
 
-- On FSEvents of the parent dirs, filtered by file name, with a `stat` on the 5 s tick as a backstop.
+- On the 5 s tick, one `stat` per watched file; a file is re-read and scanned only when its inode, size or mtime changed, and a read caught mid-write keeps the last value. FSEvents was dropped in W3: the default state file sits directly in `$HOME`, FSEvents watches recursively, and watching `$HOME` would wake crab-mon on every write under it.
 - An early-stopping scan for the account ID.
 - The Code half's sign-out is also checked through the Keychain item's presence: name and date only.
 - Embedded sessions write into the default Code dir, so the default half's check shows "shared with Desktop" while they run, if the first build task shows they write `oauthAccount`.
@@ -290,7 +290,13 @@ These are guesses:
   2. Resources: CPU and memory.
   3. Work: active worktrees and branches, plus the process count.
 - Hidden items on notched displays are detected. crab-mon offers to merge them, or opt-in notifications for warnings.
-- Dropdown tabs: Accounts, Projects, Ports, System.
+- The Usage item shows a colored dot and the weekly % per opted-in account, amber from 80% and red from 95%, dimmed when stale or failing, with ⚠︎ while a warning is open.
+- The dropdown is a popover (W3), not a native menu:
+  - open warnings come first, as banners with their fix and Re-pin and Dismiss buttons;
+  - one card per account with polling on: 5-hour and weekly bars, one line saying when the limit is hit at this pace or when the week resets, the reading's age, any problem with its next step, and a Code and a Desktop chip per profile, amber when that half drifts;
+  - an account with polling off is one dashed row with a Turn on button;
+  - accounts have user names; two accounts with one name are told apart by their ID's last 4 characters.
+- Dropdown tabs: Accounts, Projects, Ports, System. A tab appears once its wave is built.
 - Settings is a closed list.
 - First run: discovery, then confirm, then add watched folders.
 - "Active" means changed within 7 days, adjustable.

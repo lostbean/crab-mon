@@ -171,3 +171,25 @@ for name in candidates {
     "- ~/\(name)/sessions: \(files.count) files, \(alive) alive; \(kinds.sorted { $0.key < $1.key }.map { "\($0.value)× \($0.key)" }.joined(separator: "; "))"
   )
 }
+
+// H. Discovery on this machine (W3): proposals, with account IDs shown as short hashes only.
+print("\n## H. Discovery proposals")
+do {
+  func short(_ id: AccountID) -> String { shortHash(id.raw) }
+  let result = Discovery.propose(MachineScanner().snapshot())
+  for proposal in result.proposals {
+    let code = proposal.code.map { $0.isDefault ? "default" : ($0.path as NSString).lastPathComponent } ?? "–"
+    let desktop = proposal.desktop.map { ($0.dataDir as NSString).lastPathComponent } ?? "–"
+    let expected: String
+    switch proposal.expected {
+    case .agreed(let id): expected = "agreed " + short(id)
+    case .choose(let ids): expected = "choose " + ids.map(short).joined(separator: "/")
+    case .none: expected = "none"
+    }
+    print(
+      "  \(proposal.name): code=\(code) desktop=\(desktop) expected=\(expected)"
+        + (proposal.pairingCandidates.isEmpty ? "" : " candidates=\(proposal.pairingCandidates.count)"))
+  }
+  print("  not signed in: \(result.notSignedIn.map { ($0 as NSString).lastPathComponent })")
+  print("  orphan items: \(result.orphanItems.count)")
+}

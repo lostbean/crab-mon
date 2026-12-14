@@ -7,6 +7,11 @@ public struct UsageReading: Equatable, Sendable {
     /// Percent of the window's limit used, 0–100 (can exceed 100 with overage).
     public let percent: Double
     public let resetsAt: Date?
+
+    public init(percent: Double, resetsAt: Date?) {
+      self.percent = percent
+      self.resetsAt = resetsAt
+    }
   }
 
   public let fiveHour: Window?

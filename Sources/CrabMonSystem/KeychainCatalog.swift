@@ -29,4 +29,21 @@ public enum KeychainCatalog {
         service: service, kind: kind, modified: attributes[kSecAttrModificationDate as String] as? Date)
     }.sorted { $0.service < $1.service }
   }
+
+  /// Whether one item exists, by service name, without touching its secret. `nil` when the
+  /// Keychain could not be asked (locked, or another error).
+  public static func itemExists(service: String) -> Bool? {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecMatchLimit as String: kSecMatchLimitOne,
+      kSecReturnAttributes as String: true,
+    ]
+    var result: CFTypeRef?
+    switch SecItemCopyMatching(query as CFDictionary, &result) {
+    case errSecSuccess: return true
+    case errSecItemNotFound: return false
+    default: return nil
+    }
+  }
 }
