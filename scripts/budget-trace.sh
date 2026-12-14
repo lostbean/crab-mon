@@ -5,7 +5,9 @@
 # tab has been shown. The trace can't tell whether the dropdown was opened, so it checks the peak
 # against the after-every-tab figure and reports the first sample against the before-opening one,
 # which holds only for a freshly launched, never-opened crab-mon. Samples taken while the popover
-# is open count too, which only makes the check stricter.
+# is open count too, which only makes the check stricter. A sample that lands in the first 2 s after
+# an opening can read about 30 MB high (brief §2: that burst is not counted); check whether the
+# popover was opened at that time before calling the peak over budget.
 # Usage: scripts/budget-trace.sh <pid> [hours] [csv]
 set -euo pipefail
 export LC_ALL=C

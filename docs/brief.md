@@ -42,7 +42,7 @@ It stays within a measured resource budget. If it works, multi-account users sto
   - dropdown closed: average CPU < 0.5% of one core, average wakeups ≤ 1/s, no `git status`, and physical footprint (RSS also counts shared system libraries; measured 21 MB footprint against 70 MB RSS in W2):
     - < 40 MB until the dropdown is first opened;
     - < 80 MB once every tab has been shown. The first drawing of each tab leaves memory in Apple's frameworks (Swift type metadata, method caches, text and SF Symbol caches, graphics buffers) that lasts as long as the process. Closing the dropdown or releasing its views gives none of it back. Measured on the Release build in W8: 27 MB before the first opening, 58 MB after every tab, 76 MB at the peak of a 9 h trace with daily use;
-  - dropdown open: CPU < 3%, physical footprint < 80 MB.
+  - dropdown open: CPU < 3%, and physical footprint < 80 MB from 2 s after opening. Each opening first draws the window into graphics buffers sized to it, a burst of about +30 MB that lasts under 2 s and is not counted. Measured on the Release build in W8 with the 520 pt popover: 72–95 MB during the burst, 48–60 MB once settled, on every tab. Halving the height took about 14 MB off the burst.
 - **Robustness.**
   - No child process outlives its deadline, and none is left 10 s after the popover closes.
   - Every failure class shows its own state.
@@ -369,6 +369,7 @@ The report is redacted: the home folder shows as `~`, account IDs as short hashe
 - **A per-process "language servers" group:** a name list that rots.
 - **A popover in a helper process that quits on close:** it would give back the memory each tab's first drawing leaves, but it costs a few hundred milliseconds per opening and an IPC boundary for every view. The author restated the closed budget instead in W8.
 - **One closed-state footprint figure of 60 MB:** it assumed memory returns when the dropdown closes. Apple's frameworks keep what each tab's first drawing allocates, so the 9 h trace reached 76 MB with no leak.
+- **An open-dropdown footprint limit on the peak:** every opening holds graphics buffers sized to the window for under 2 s, which no view change avoids. A smaller popover shrinks the burst but shows less at once, so the author chose to measure from 2 s after opening instead in W8.
 
 ## 7. Open questions
 
