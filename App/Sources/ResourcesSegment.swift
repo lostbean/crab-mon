@@ -3,8 +3,9 @@ import CrabMonCore
 import CrabMonSystem
 
 /// CPU and memory at the trailing end of the Usage item, every 5 s (brief §5, UI and Sampling).
-/// Each is the metric's symbol and a thick vertical level bar, tinted amber from 80% and red from 95%; rings
-/// are kept for Claude usage, so the two kinds read apart.
+/// Each is the metric's symbol and a moving histogram of the last five minutes, one column per 30 s,
+/// tinted amber from 80% and red from 95%; rings are kept for Claude usage, so the two kinds read
+/// apart.
 ///
 /// Everything is drawn by layers: setting a status button's title costs ~30 ms of CPU per update
 /// (measured), a layer change ~1 ms, which keeps the closed-state budget (brief §3). The segment's
@@ -15,8 +16,9 @@ final class ResourcesSegment {
     let symbol: String
     let name: String
     let icon = CALayer()
-    let bar = BarLayer()
-    var percent: Int?
+    let histogram = HistogramLayer()
+    var history = LoadHistory()
+    var percent: Int? { history.latest }
   }
 
   private weak var button: NSStatusBarButton?
@@ -30,13 +32,13 @@ final class ResourcesSegment {
 
   // Geometry, in points.
   private let iconSize: CGFloat = 13
-  private let barWidth: CGFloat = 6
-  private let barHeight: CGFloat = 14
+  private let histogramWidth = HistogramLayer.width
+  private let histogramHeight: CGFloat = 14
   /// The gap before the segment and between the gauges: the Usage item's gap between accounts.
   private let gap = UsageStatusItem.gap
 
   /// The segment's fixed width.
-  var width: CGFloat { 2 * (gap + iconSize + 3 + barWidth) }
+  var width: CGFloat { 2 * (gap + iconSize + 3 + histogramWidth) }
 
   init(button: NSStatusBarButton) {
     self.button = button
@@ -45,7 +47,7 @@ final class ResourcesSegment {
     for gauge in gauges {
       gauge.icon.contentsGravity = .resizeAspect
       gauge.icon.contentsScale = scale
-      for layer in [gauge.icon, gauge.bar.layer] { button.layer?.addSublayer(layer) }
+      for layer in [gauge.icon, gauge.histogram.layer] { button.layer?.addSublayer(layer) }
     }
     appearanceObservation = button.observe(\.effectiveAppearance) { [weak self] _, _ in
       MainActor.assumeIsolated { self?.redrawAll() }
@@ -72,10 +74,12 @@ final class ResourcesSegment {
       x += gap
       gauge.icon.frame = CGRect(x: x, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
       x += iconSize + 3
-      gauge.bar.place(
-        CGRect(x: x, y: ((bounds.height - barHeight) / 2).rounded(), width: barWidth, height: barHeight),
+      gauge.histogram.place(
+        CGRect(
+          x: x, y: ((bounds.height - histogramHeight) / 2).rounded(), width: histogramWidth,
+          height: histogramHeight),
         flipped: button.isFlipped)
-      x += barWidth
+      x += histogramWidth
     }
     CATransaction.commit()
     redrawAll()
@@ -86,7 +90,7 @@ final class ResourcesSegment {
     timer?.invalidate()
     timer = nil
     for gauge in gauges {
-      for layer in [gauge.icon, gauge.bar.layer] { layer.removeFromSuperlayer() }
+      for layer in [gauge.icon, gauge.histogram.layer] { layer.removeFromSuperlayer() }
     }
   }
 
@@ -99,12 +103,12 @@ final class ResourcesSegment {
     let cpu = previousTicks.map { CPUTicks.percentBusy(from: $0, to: ticks) } ?? 0
     previousTicks = ticks
     let memory = pages.percentUsed(totalBytes: HostSampler.physicalMemory)
+    let now = Date().timeIntervalSinceReferenceDate
     for (index, value) in [cpu, memory].enumerated() {
-      let percent = Int(min(max(value, 0), 100).rounded())
+      let before = gauges[index].history
+      gauges[index].history.add(Int(min(max(value, 0), 100).rounded()), at: now)
       // Redraw only what changed.
-      guard gauges[index].percent != percent else { continue }
-      gauges[index].percent = percent
-      draw(index)
+      if gauges[index].history != before { draw(index) }
     }
   }
 
@@ -115,14 +119,18 @@ final class ResourcesSegment {
   private func draw(_ index: Int) {
     guard let button else { return }
     let gauge = gauges[index]
-    var color = NSColor.labelColor.cgColor
-    var track = color
+    let columns = gauge.history.columns
+    var colors: [Int: CGColor] = [:]
+    var track = NSColor.labelColor.cgColor
     var icon: CGImage?
     button.effectiveAppearance.performAsCurrentDrawingAppearance {
-      color = RingLayer.tint(Double(gauge.percent ?? 0), base: .labelColor).cgColor
+      for percent in Set(columns.compactMap { $0 }) {
+        colors[percent] = RingLayer.tint(Double(percent), base: .labelColor).cgColor
+      }
       track = NSColor.labelColor.withAlphaComponent(0.22).cgColor
-      let configuration = NSImage.SymbolConfiguration(pointSize: iconSize - 2, weight: .regular)
-        .applying(.init(paletteColors: [.secondaryLabelColor]))
+      // Full label strength, like the bars: a secondary gray vanishes on the transparent menu bar.
+      let configuration = NSImage.SymbolConfiguration(pointSize: iconSize - 1, weight: .semibold)
+        .applying(.init(paletteColors: [.labelColor]))
       icon = NSImage(systemSymbolName: gauge.symbol, accessibilityDescription: gauge.name)?
         .withSymbolConfiguration(configuration)?
         .cgImage(forProposedRect: nil, context: nil, hints: nil)
@@ -130,7 +138,7 @@ final class ResourcesSegment {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     gauge.icon.contents = icon
-    gauge.bar.set(level: gauge.percent.map { Double($0) / 100 }, color: color, track: track)
+    gauge.histogram.set(columns: columns, color: { colors[$0] ?? track }, track: track)
     CATransaction.commit()
   }
 }
