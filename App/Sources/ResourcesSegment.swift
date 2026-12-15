@@ -3,7 +3,7 @@ import CrabMonCore
 import CrabMonSystem
 
 /// CPU and memory at the trailing end of the Usage item, every 5 s (brief §5, UI and Sampling).
-/// Each is the metric's symbol and a thick level bar, tinted amber from 80% and red from 95%; rings
+/// Each is the metric's symbol and a thick vertical level bar, tinted amber from 80% and red from 95%; rings
 /// are kept for Claude usage, so the two kinds read apart.
 ///
 /// Everything is drawn by layers: setting a status button's title costs ~30 ms of CPU per update
@@ -30,13 +30,13 @@ final class ResourcesSegment {
 
   // Geometry, in points.
   private let iconSize: CGFloat = 13
-  private let barWidth: CGFloat = 22
-  private let barHeight: CGFloat = 7
+  private let barWidth: CGFloat = 6
+  private let barHeight: CGFloat = 14
   /// The gap before the segment and between the gauges: the Usage item's gap between accounts.
   private let gap = UsageStatusItem.gap
 
   /// The segment's fixed width.
-  var width: CGFloat { 2 * (gap + iconSize + 2 + barWidth) }
+  var width: CGFloat { 2 * (gap + iconSize + 3 + barWidth) }
 
   init(button: NSStatusBarButton) {
     self.button = button
@@ -71,9 +71,10 @@ final class ResourcesSegment {
     for gauge in gauges {
       x += gap
       gauge.icon.frame = CGRect(x: x, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
-      x += iconSize + 2
+      x += iconSize + 3
       gauge.bar.place(
-        CGRect(x: x, y: ((bounds.height - barHeight) / 2).rounded(), width: barWidth, height: barHeight))
+        CGRect(x: x, y: ((bounds.height - barHeight) / 2).rounded(), width: barWidth, height: barHeight),
+        flipped: button.isFlipped)
       x += barWidth
     }
     CATransaction.commit()
