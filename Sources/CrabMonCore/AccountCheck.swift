@@ -12,7 +12,8 @@ public enum HalfStatus: Hashable, Sendable {
   case missing
   /// The profile has no expected account yet; the half is on this one.
   case noExpectedAccount(AccountID?)
-  /// The default Code half while Desktop-embedded sessions run: its state follows Desktop.
+  /// The default Code half while Desktop-embedded sessions run, on the expected account or with no
+  /// account to compare: its state follows Desktop.
   case sharedWithDesktop
   /// API key or cloud provider: no account to check.
   case notChecked
@@ -49,7 +50,13 @@ public enum AccountCheck {
     embeddedSessionsRunning: Bool = false
   ) -> HalfStatus {
     if observation.loginKind == .apiKey || observation.loginKind == .cloudProvider { return .notChecked }
-    if isDefaultCode && embeddedSessionsRunning { return .sharedWithDesktop }
+    // While Desktop-embedded sessions run, the default dir's state follows Desktop, so it can't be
+    // read as a sign-out or a missing file. An account other than the expected one still warns: a
+    // second Desktop instance can switch the shared dir to its own account.
+    if isDefaultCode && embeddedSessionsRunning {
+      if case .account(let id) = observation.account, let expected, id != expected { return .mismatch(id) }
+      return .sharedWithDesktop
+    }
     switch observation.account {
     case .missing: return .missing
     case .unreadable: return expected == nil ? .noExpectedAccount(nil) : .matches
