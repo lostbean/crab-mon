@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import CrabMonCore
@@ -18,5 +19,19 @@ import Testing
   @Test func memoryUsedCountsActiveWiredAndCompressed() {
     let pages = MemoryPages(active: 100, inactive: 50, wired: 30, compressed: 20, free: 300, pageSize: 16384)
     #expect(pages.percentUsed(totalBytes: 500 * 16384) == 30)
+  }
+}
+
+@Suite struct CPUMeterTests {
+  func ticks(busy: UInt64, idle: UInt64) -> CPUTicks { CPUTicks(user: busy, system: 0, idle: idle, nice: 0) }
+
+  @Test func samplesTakenTooCloseKeepTheBaselineAndTheLastReading() {
+    var meter = CPUMeter(minimumInterval: 1)
+    let t0 = Date()
+    #expect(meter.update(ticks(busy: 0, idle: 0), at: t0) == nil)
+    #expect(meter.update(ticks(busy: 60, idle: 40), at: t0.addingTimeInterval(2)) == 60)
+    // A view redraw right after asks again: same ticks, a few ms later. The reading holds.
+    #expect(meter.update(ticks(busy: 60, idle: 40), at: t0.addingTimeInterval(2.01)) == 60)
+    #expect(meter.update(ticks(busy: 90, idle: 50), at: t0.addingTimeInterval(4)) == 75)
   }
 }

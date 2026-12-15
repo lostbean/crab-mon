@@ -1,3 +1,5 @@
+import Foundation
+
 /// Cumulative CPU ticks across all cores (brief §5, Mac load).
 public struct CPUTicks: Equatable, Sendable {
   public let user: UInt64
@@ -20,6 +22,28 @@ public struct CPUTicks: Equatable, Sendable {
     let total = busy &+ (current.idle &- previous.idle)
     guard total > 0 else { return 0 }
     return Double(busy) / Double(total) * 100
+  }
+}
+
+/// Busy percent from successive tick samples (brief §5, Mac load). A sample taken less than
+/// `minimumInterval` after the baseline keeps the baseline and returns the last reading: a view
+/// that samples on each redraw would otherwise compare two near-identical samples and read 0%.
+public struct CPUMeter: Sendable {
+  public let minimumInterval: TimeInterval
+  private var baseline: (ticks: CPUTicks, at: Date)?
+  public private(set) var reading: Double?
+
+  public init(minimumInterval: TimeInterval = 1) { self.minimumInterval = minimumInterval }
+
+  public mutating func update(_ ticks: CPUTicks, at now: Date) -> Double? {
+    guard let baseline else {
+      self.baseline = (ticks, now)
+      return reading
+    }
+    guard now.timeIntervalSince(baseline.at) >= minimumInterval else { return reading }
+    reading = CPUTicks.percentBusy(from: baseline.ticks, to: ticks)
+    self.baseline = (ticks, now)
+    return reading
   }
 }
 

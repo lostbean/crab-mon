@@ -443,44 +443,51 @@ struct EmptyProfiles: View {
 
 struct SystemTab: View {
   @ObservedObject var model: AppModel
-  @State private var previous = HostSampler.cpuTicks()
+  @State private var meter = CPUMeter()
   @State private var cpu: Double?
   @State private var memory: MemoryPages?
 
   var body: some View {
-    TimelineView(.periodic(from: .now, by: 2)) { context in
-      VStack(alignment: .leading, spacing: 10) {
-        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
-          UsageBar(label: "CPU", window: .init(percent: cpu ?? 0, resetsAt: nil), color: .accentColor)
-          if let memory {
-            UsageBar(
-              label: "Memory",
-              window: .init(
-                percent: memory.percentUsed(totalBytes: HostSampler.physicalMemory), resetsAt: nil),
-              color: .accentColor)
-          }
-        }
+    VStack(alignment: .leading, spacing: 10) {
+      Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+        UsageBar(label: "CPU", window: .init(percent: cpu ?? 0, resetsAt: nil), color: .accentColor)
         if let memory {
-          let used =
-            Double((memory.active + memory.wired + memory.compressed) * memory.pageSize) / 1_073_741_824
-          Text(
-            String(
-              format: "%.1f of %.0f GB memory used", used, Double(HostSampler.physicalMemory) / 1_073_741_824)
-          )
-          .foregroundStyle(.secondary).font(.caption)
+          UsageBar(
+            label: "Memory",
+            window: .init(
+              percent: memory.percentUsed(totalBytes: HostSampler.physicalMemory), resetsAt: nil),
+            color: .accentColor)
         }
       }
-      .onChange(of: context.date) { sample() }
-      .onAppear { sample() }
+      if let memory {
+        let used =
+          Double((memory.active + memory.wired + memory.compressed) * memory.pageSize) / 1_073_741_824
+        Text(
+          String(
+            format: "%.1f of %.0f GB memory used", used, Double(HostSampler.physicalMemory) / 1_073_741_824)
+        )
+        .foregroundStyle(.secondary).font(.caption)
+      }
+    }
+    // One sample every 2 s while the tab is shown; a timeline view re-ran its handlers on each
+    // redraw, several times a second.
+    .task {
+      while !Task.isCancelled {
+        sample()
+        try? await Task.sleep(for: .seconds(2))
+      }
     }
   }
 
   private func sample() {
+    // State changes only when a value does: each change redraws the view, and the redraw must not
+    // drive the next sample.
     if let ticks = HostSampler.cpuTicks() {
-      if let previous { cpu = CPUTicks.percentBusy(from: previous, to: ticks) }
-      previous = ticks
+      let reading = meter.update(ticks, at: Date())
+      if reading != cpu { cpu = reading }
     }
-    memory = HostSampler.memoryPages()
+    let pages = HostSampler.memoryPages()
+    if pages != memory { memory = pages }
   }
 }
 
