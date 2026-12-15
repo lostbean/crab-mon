@@ -67,12 +67,21 @@ import Testing
     #expect(AccountCheck.status(expected: a, observation: .init(account: .missing)) == .missing)
   }
 
-  @Test func defaultCodeHalfIsSharedWhileEmbeddedSessionsRun() {
+  @Test func defaultCodeHalfIsSharedWhileEmbeddedSessionsRunOnTheExpectedAccount() {
     let status = AccountCheck.status(
-      expected: a, observation: .init(account: .account(b)), isDefaultCode: true,
+      expected: a, observation: .init(account: .account(a)), isDefaultCode: true,
       embeddedSessionsRunning: true)
     #expect(status == .sharedWithDesktop)
     #expect(!status.isWarning)
+  }
+
+  @Test func aSharedDefaultCodeHalfOnAnotherAccountStillWarns() {
+    // Another Desktop instance's built-in Claude Code switched the shared default dir.
+    let status = AccountCheck.status(
+      expected: a, observation: .init(account: .account(b)), isDefaultCode: true,
+      embeddedSessionsRunning: true)
+    #expect(status == .mismatch(b))
+    #expect(status.isWarning)
   }
 
   @Test func apiKeyDirsRaiseNothing() {
