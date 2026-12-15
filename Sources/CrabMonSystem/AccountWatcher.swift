@@ -15,6 +15,18 @@ public final class AccountWatcher: @unchecked Sendable {
     public var codeAccount: AccountID?
     public var desktopAccount: AccountID?
     public var loginKind: LoginKind
+
+    public init(
+      profileID: UUID, code: HalfStatus? = nil, desktop: HalfStatus? = nil, codeAccount: AccountID? = nil,
+      desktopAccount: AccountID? = nil, loginKind: LoginKind = .unknown
+    ) {
+      self.profileID = profileID
+      self.code = code
+      self.desktop = desktop
+      self.codeAccount = codeAccount
+      self.desktopAccount = desktopAccount
+      self.loginKind = loginKind
+    }
   }
 
   struct FileStamp: Equatable {

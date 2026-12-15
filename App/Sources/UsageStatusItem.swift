@@ -97,12 +97,53 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
 
   #if DEBUG
     /// Saves the open popover's content as a PNG, for visual checks.
-    func snapshot(to path: String) {
-      guard let view = popover.contentViewController?.view,
-        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
-      else { return }
+    private static var shotWindow: NSWindow?
+
+    /// Shows the dropdown's content in a plain window on `tab`, for screenshots: a popover's
+    /// translucent material and vibrant text don't survive a cached display, a window's do.
+    func showInWindow(tab: PopoverView.Tab) {
+      nav.tab = tab
+      projects.popoverOpened()
+      guard let content = popover.contentViewController else { return }
+      popover.contentViewController = nil
+      let window = NSWindow(contentViewController: content)
+      window.styleMask = [.titled, .fullSizeContentView]
+      window.titlebarAppearsTransparent = true
+      window.titleVisibility = .hidden
+      for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+        window.standardWindowButton(button)?.isHidden = true
+      }
+      window.center()
+      window.makeKeyAndOrderFront(nil)
+      Self.shotWindow = window
+    }
+
+    func snapshotWindow(to path: String) {
+      guard let view = Self.shotWindow?.contentView?.superview else { return }
+      try? Self.opaquePNG(of: view)?.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// The view drawn over its window's background color: a cached display leaves out the
+    /// popover's translucent material, so dark content would land on a clear backdrop.
+    static func opaquePNG(of view: NSView) -> Data? {
+      guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
       view.cacheDisplay(in: view.bounds, to: rep)
-      try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+      let dark =
+        (NSApp.appearance ?? view.effectiveAppearance).bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+      let image = NSImage(size: NSSize(width: rep.pixelsWide, height: rep.pixelsHigh), flipped: false) {
+        rect in
+        (dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1)).setFill()
+        rect.fill()
+        rep.draw(in: rect)
+        return true
+      }
+      guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+      return NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
+    }
+
+    func snapshot(to path: String) {
+      guard let view = popover.contentViewController?.view else { return }
+      try? Self.opaquePNG(of: view)?.write(to: URL(fileURLWithPath: path))
       NSLog(
         "%@",
         "crab-mon item: \(item.button?.accessibilityLabel() ?? ""), length \(item.length), bounds \(item.button?.bounds ?? .zero), "
@@ -119,7 +160,8 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
           data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
           space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         {
-          let dark = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+          let dark =
+            (NSApp.appearance ?? button.effectiveAppearance).bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
           let background = dark ? CGColor(gray: 0.12, alpha: 1) : CGColor(gray: 0.96, alpha: 1)
           context.setFillColor(background)
           context.fill(CGRect(origin: .zero, size: size))

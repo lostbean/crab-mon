@@ -52,6 +52,8 @@ final class AppModel: ObservableObject {
   private(set) var usage: [AccountID: UsageState] = [:]
   var onChange: (() -> Void)?
   var onFirstRun: (() -> Void)?
+  /// Set by the debug demo: nothing is fetched or written.
+  private var demo = false
 
   func start() {
     switch store.load() {
@@ -355,7 +357,7 @@ final class AppModel: ObservableObject {
   }
 
   private func save() {
-    guard storeProblem == nil else { return }
+    guard storeProblem == nil, !demo else { return }
     do {
       try store.save(file)
     } catch {
@@ -500,3 +502,54 @@ final class AppModel: ObservableObject {
     UserDefaults.standard.removeObject(forKey: key)
   }
 }
+
+#if DEBUG
+  extension AppModel {
+    /// Made-up profiles, accounts and usage for screenshots: launch with `-crabmonDemo YES`, and
+    /// `-crabmonDemoFolder <path>` to watch a folder of sample checkouts. Nothing is read from the
+    /// user's Claude folders or Keychain, nothing is fetched, and settings are never saved.
+    func startDemo(folder: String?) {
+      demo = true
+      let home = NSHomeDirectory()
+      let personal = AccountID("demo-personal")
+      let work = AccountID("demo-work")
+      let profiles = [
+        Profile(
+          name: "Personal", colorIndex: 0,
+          code: CodeHalf(isDefault: true, path: home + "/.claude", configDirStrings: []),
+          desktop: DesktopHalf(isDefault: true, dataDir: home + "/Library/Application Support/Claude"),
+          expectedAccount: personal,
+          hotkey: Hotkey(keyCode: 18, modifiers: Hotkey.control | Hotkey.option, key: "1")),
+        Profile(
+          name: "Work", colorIndex: 1,
+          code: CodeHalf(
+            isDefault: false, path: home + "/.claude-work", configDirStrings: ["~/.claude-work"]),
+          desktop: DesktopHalf(isDefault: false, dataDir: home + "/Library/Application Support/Claude-work"),
+          expectedAccount: work,
+          hotkey: Hotkey(keyCode: 19, modifiers: Hotkey.control | Hotkey.option, key: "2")),
+      ]
+      file = SettingsFile(
+        profiles: profiles, accountLabels: [personal.raw: "Personal", work.raw: "Work"],
+        usagePolling: [personal.raw, work.raw],
+        watchedFolders: folder.map { [WatchedFolder(path: $0, depth: 1)] } ?? [])
+      file.terminalApp = nil
+      for profile in profiles {
+        statuses[profile.id] = AccountWatcher.ProfileStatus(
+          profileID: profile.id, code: .matches, desktop: .matches, codeAccount: profile.expectedAccount,
+          desktopAccount: profile.expectedAccount, loginKind: .oauth)
+      }
+      let now = Date()
+      func reading(_ fiveHour: Double, _ week: Double, fiveHourIn: Double, weekIn: Double) -> UsageReading? {
+        let iso = ISO8601DateFormatter()
+        let json = """
+          {"five_hour": {"utilization": \(fiveHour), "resets_at": "\(iso.string(from: now + fiveHourIn))"},
+           "seven_day": {"utilization": \(week), "resets_at": "\(iso.string(from: now + weekIn))"}}
+          """
+        return try? UsageReading.decode(Data(json.utf8), fetchedAt: now - 40).get()
+      }
+      usage[personal] = UsageState(reading: reading(46, 63, fiveHourIn: 2.4 * 3600, weekIn: 3.2 * 86400))
+      usage[work] = UsageState(reading: reading(12, 28, fiveHourIn: 4.1 * 3600, weekIn: 5.5 * 86400))
+      notify()
+    }
+  }
+#endif
