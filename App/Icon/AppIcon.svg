@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- crab-mon's app icon: a crab whose body is the menu bar's usage rings, blue for the week and
+     orange for the 5-hour window. Drawn on a 180-unit grid, scaled into the macOS icon template:
+     an 824 px rounded square centered on a 1024 px canvas. Render with scripts/render-icon.sh. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a3350"/>
+      <stop offset="1" stop-color="#141927"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3"/>
+      <feOffset dy="2.2" result="blur"/>
+      <feFlood flood-color="#000000" flood-opacity="0.30"/>
+      <feComposite in2="blur" operator="in"/>
+    </filter>
+  </defs>
+  <g transform="translate(100 100) scale(4.5778)">
+    <rect width="180" height="180" rx="40" fill="#000000" filter="url(#shadow)"/>
+    <rect width="180" height="180" rx="40" fill="url(#bg)"/>
+    <rect width="180" height="180" rx="40" fill="url(#sheen)"/>
+    <rect x="0.5" y="0.5" width="179" height="179" rx="39.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+    <g fill="none" stroke-linecap="round">
+      <!-- legs -->
+      <path d="M52 110 L31 119 M54 124 L35 137 M61 136 L47 152" stroke="#ff6b5b" stroke-width="7"/>
+      <path d="M128 110 L149 119 M126 124 L145 137 M119 136 L133 152" stroke="#ff6b5b" stroke-width="7"/>
+      <!-- arms and pincers -->
+      <path d="M60 72 L45 53" stroke="#ff6b5b" stroke-width="8"/>
+      <path d="M120 72 L135 53" stroke="#ff6b5b" stroke-width="8"/>
+      <path d="M51 38 A12 12 0 1 0 47 52" stroke="#ff6b5b" stroke-width="9"/>
+      <path d="M129 38 A12 12 0 1 1 133 52" stroke="#ff6b5b" stroke-width="9"/>
+      <!-- eyes -->
+      <path d="M82 53 L80 42 M98 53 L100 42" stroke="#ff6b5b" stroke-width="5"/>
+      <!-- week ring -->
+      <circle cx="90" cy="100" r="40" stroke="#323c57" stroke-width="13"/>
+      <path d="M90 60 A40 40 0 1 1 50.6 93.1" stroke="#4c8dff" stroke-width="13"/>
+      <!-- 5-hour ring -->
+      <circle cx="90" cy="100" r="22" stroke="#323c57" stroke-width="10"/>
+      <path d="M90 78 A22 22 0 1 1 82.5 120.7" stroke="#ff9f43" stroke-width="10"/>
+    </g>
+    <circle cx="80" cy="40" r="5" fill="#f3f5fb"/>
+    <circle cx="100" cy="40" r="5" fill="#f3f5fb"/>
+  </g>
+</svg>
