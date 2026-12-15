@@ -7,6 +7,7 @@ public enum SourceProblem: String, CaseIterable, Equatable, Sendable, Error {
   case rateLimited
   case tokenExpired
   case noToken
+  case loginOnOtherAccount
   case notAvailableForPlan
   case accessDenied
   case timedOut
@@ -31,6 +32,7 @@ public enum SourceProblem: String, CaseIterable, Equatable, Sendable, Error {
     case .rateLimited: "rate limited"
     case .tokenExpired: "token expired"
     case .noToken: "no usage source"
+    case .loginOnOtherAccount: "login on another account"
     case .notAvailableForPlan: "not available for this plan"
     case .accessDenied: "Keychain access needed"
     case .timedOut: "timed out"
@@ -46,6 +48,8 @@ public enum SourceProblem: String, CaseIterable, Equatable, Sendable, Error {
     case .rateLimited: "Backing off; the next poll waits longer."
     case .tokenExpired: "Use Claude Code with this account once; its token is refreshed there."
     case .noToken: "Sign in to Claude Code with this account (claude /login) in this profile's config dir."
+    case .loginOnOtherAccount:
+      "The Claude Code login this profile uses is on another account. Claude Desktop's built-in Claude Code shares the default config dir and can switch it; give this profile a config dir of its own, or run claude /login with this account."
     case .notAvailableForPlan: "This login type has no usage figures."
     case .accessDenied: "Allow access when macOS asks, or check the Keychain item in Diagnostics."
     case .timedOut: "Will retry on the next poll; see Diagnostics if it repeats."

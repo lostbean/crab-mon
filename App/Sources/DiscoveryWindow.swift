@@ -85,19 +85,16 @@ final class DiscoveryDraft: ObservableObject {
         pairingCandidates: proposal.pairingCandidates)
     }
     self.rows = rows
-    // Name each new account after the profile that agrees on it; an account seen only in a
-    // profile whose halves disagree is named after that profile and the half it was seen in.
-    var labels = existingLabels
-    for row in rows where row.choices.count == 1 {
-      let id = row.choices[0].0
-      if labels[id.raw] == nil { labels[id.raw] = row.name }
-    }
-    for row in rows where row.choices.count > 1 {
-      for (id, place) in row.choices where labels[id.raw] == nil {
-        labels[id.raw] = row.name + (place.contains("Desktop") ? " (Desktop)" : " (Code)")
-      }
-    }
-    self.labels = labels
+    self.labels = AccountNaming.labels(
+      rows.map { row in
+        AccountNaming.Row(
+          name: row.name,
+          choices: row.choices.map { id, place in
+            (id, place.contains("both") ? .both : place.contains("Desktop") ? .desktop : .code)
+          },
+          expected: row.expected)
+      },
+      existing: existingLabels)
     notSignedIn = result.notSignedIn
     orphans = result.orphanItems
     replacesExisting = !existing.isEmpty

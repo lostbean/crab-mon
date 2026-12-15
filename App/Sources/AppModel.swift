@@ -286,7 +286,7 @@ final class AppModel: ObservableObject {
 
   func replaceProfiles(_ profiles: [Profile], labels: [String: String]) {
     file.profiles = profiles
-    file.accountLabels.merge(labels) { _, new in new }
+    file.accountLabels = AccountNaming.cleaned(file.accountLabels.merging(labels) { _, new in new })
     migrateW2OptIn()
     save()
     check()
@@ -437,7 +437,7 @@ final class AppModel: ObservableObject {
         switch CredentialReader.read(item) {
         case .failure(let problem): return .failure(problem)
         case .success(let credential):
-          if let id = credential.accountID, id != account.raw { return .failure(.noToken) }
+          if let problem = credential.problem(forAccount: account.raw) { return .failure(problem) }
           return await client.fetch(credential)
         }
       }.value

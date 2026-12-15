@@ -33,3 +33,13 @@ import Testing
     #expect(throws: OAuthCredential.ParseIssue.notJSON) { try OAuthCredential.parse(Data("x".utf8)).get() }
   }
 }
+
+@Suite struct CredentialAccountTests {
+  @Test func aLoginOnAnotherAccountIsNamedAsSuch() throws {
+    let blob = #"{"claudeAiOauth":{"accessToken":"t","accountUuid":"work-uuid"}}"#
+    let credential = try OAuthCredential.parse(Data(blob.utf8)).get()
+    #expect(credential.problem(forAccount: "work-uuid") == nil)
+    #expect(credential.problem(forAccount: "personal-uuid") == .loginOnOtherAccount)
+    #expect(!SourceProblem.loginOnOtherAccount.nextStep.contains("Sign in"))
+  }
+}
