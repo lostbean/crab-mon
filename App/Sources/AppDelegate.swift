@@ -54,7 +54,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     model.desktopMains = { [weak self] in self?.switcher.match.byProfile ?? [:] }
     model.frontmostProfile = { [weak self] in self?.switcher.frontmostProfile }
-    model.start()
+    #if DEBUG
+      // `-crabmonAppearance dark` or `light` fixes the look of windows and the item, for screenshots.
+      if let name = UserDefaults.standard.string(forKey: "crabmonAppearance") {
+        let appearance = NSAppearance(named: name == "dark" ? .darkAqua : .aqua)
+        NSApp.appearance = appearance
+        usageItem.button?.appearance = appearance
+      }
+      if UserDefaults.standard.bool(forKey: "crabmonDemo") {
+        model.startDemo(folder: UserDefaults.standard.string(forKey: "crabmonDemoFolder"))
+      } else {
+        model.start()
+      }
+    #else
+      model.start()
+    #endif
     updateResourcesItem()
     projects.settingsChanged()
     releaseSettingsChanged()
@@ -81,7 +95,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let tab = PopoverView.Tab.allCases.first(where: { $0.rawValue.lowercased() == name })
       {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-          MainActor.assumeIsolated { self?.usageItem?.toggle(anchor: self?.usageItem?.button, tab: tab) }
+          MainActor.assumeIsolated {
+            // `-crabmonWindowed YES` shows the dropdown's content in a plain window instead.
+            if UserDefaults.standard.bool(forKey: "crabmonWindowed") {
+              self?.usageItem?.showInWindow(tab: tab)
+            } else {
+              self?.usageItem?.toggle(anchor: self?.usageItem?.button, tab: tab)
+            }
+          }
         }
         if let name = UserDefaults.standard.string(forKey: "crabmonExpand") {
           DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
@@ -95,7 +116,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let path = UserDefaults.standard.string(forKey: "crabmonSnapshot") {
           DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak self] in
-            MainActor.assumeIsolated { self?.usageItem?.snapshot(to: path) }
+            MainActor.assumeIsolated {
+              if UserDefaults.standard.bool(forKey: "crabmonWindowed") {
+                self?.usageItem?.snapshotWindow(to: path)
+              } else {
+                self?.usageItem?.snapshot(to: path)
+              }
+            }
           }
         }
       }

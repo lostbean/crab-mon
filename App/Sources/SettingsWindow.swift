@@ -67,11 +67,11 @@ final class SettingsWindowController {
   #if DEBUG
     /// The window's content as a PNG, for visual checks.
     func snapshot(to path: String) {
-      guard let view = window?.contentView?.superview,
-        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
-      else { return }
-      view.cacheDisplay(in: view.bounds, to: rep)
-      try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+      guard let window, let view = window.contentView?.superview else { return }
+      // No focused field, so no selection highlight in the picture.
+      window.makeFirstResponder(nil)
+      view.displayIfNeeded()
+      try? UsageStatusItem.opaquePNG(of: view)?.write(to: URL(fileURLWithPath: path))
     }
   #endif
 }
