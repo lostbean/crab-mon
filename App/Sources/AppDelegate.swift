@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let usageItem = UsageStatusItem(model: model, switcher: switcher, projects: projects)
     usageItem.onDiscover = { [weak self] in self?.showDiscovery() }
     usageItem.onSettings = { [weak self] in self?.showSettings() }
+    usageItem.onEditProfiles = { [weak self] in self?.showSettings(tab: .profiles) }
     usageItem.onOpen = { [weak self] in self?.notch.check() }
     self.usageItem = usageItem
     model.onChange = { [weak self] in

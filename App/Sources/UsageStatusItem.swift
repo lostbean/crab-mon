@@ -24,6 +24,7 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
   private var appearanceObservation: NSKeyValueObservation?
   var onDiscover: (() -> Void)?
   var onSettings: (() -> Void)?
+  var onEditProfiles: (() -> Void)?
   var onOpen: (() -> Void)?
 
   init(model: AppModel, switcher: Switcher, projects: ProjectsModel) {
@@ -59,7 +60,10 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
         self?.onSettings?()
       },
       turnOnPolling: { [weak self] in self?.confirmPolling($0) },
-      rename: { [weak self] in self?.rename($0) })
+      editProfiles: { [weak self] in
+        self?.popover.performClose(nil)
+        self?.onEditProfiles?()
+      })
     let hosting = NSHostingController(
       rootView: PopoverView(model: model, projects: projects, nav: nav, actions: actions).environmentObject(
         switcher))
@@ -302,21 +306,5 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
     NSApp.activate()
     guard alert.runModal() == .alertFirstButtonReturn else { return }
     model.setPolling(account, on: true)
-  }
-
-  private func rename(_ account: AccountID) {
-    popover.performClose(nil)
-    let alert = NSAlert()
-    alert.messageText = "Rename account"
-    alert.informativeText = "This name is shown instead of the account's ID."
-    let field = NSTextField(string: model.file.label(for: account))
-    field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
-    alert.accessoryView = field
-    alert.addButton(withTitle: "Rename")
-    alert.addButton(withTitle: "Cancel")
-    alert.window.initialFirstResponder = field
-    NSApp.activate()
-    guard alert.runModal() == .alertFirstButtonReturn else { return }
-    model.rename(account, to: field.stringValue)
   }
 }

@@ -214,7 +214,7 @@ These are guesses:
 
 ### Profiles
 
-- **What a profile is.** A display name, a color, an optional hotkey, an expected account with a user label, and either or both halves:
+- **What a profile is.** A display name, a color, an optional hotkey, an expected account, and either or both halves:
   - one or more accepted `CLAUDE_CONFIG_DIR` strings;
   - a Desktop data dir.
 
@@ -316,6 +316,8 @@ These are guesses:
 - Settings is one window, opened by Settings… in the dropdown's footer, with a toolbar of two tabs in the macOS settings style, both grouped forms:
   - Profiles edits each profile: name, color (a swatch that opens the palette), hotkey, Open terminal and Remove. It names the Claude Desktop in use and offers Find profiles again…;
   - General is the closed list of settings: the idle fetch interval, whether CPU and memory show, the active window in days, the git path, the app that opens profile terminals, warning notifications, and, in release builds, daily update checks with a Check now button.
+
+  The profile name is the only name the user edits. An account card is titled by the names of the profiles that expect its account, joined with "+", and its menu's Edit profile… opens the Profiles tab. An account no profile expects, as in a wrong-account warning, keeps the name discovery gave it.
 
   The System tab shows only CPU and memory. Watched folders are edited in the Projects tab.
 - First run: discovery, then confirm, then add watched folders.

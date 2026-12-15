@@ -81,7 +81,7 @@ struct PopoverActions {
   let discover: () -> Void
   let settings: () -> Void
   let turnOnPolling: (AccountID) -> Void
-  let rename: (AccountID) -> Void
+  let editProfiles: () -> Void
 }
 
 // MARK: Accounts
@@ -175,7 +175,7 @@ struct AccountCard: View {
         }
         Menu {
           Button("Refresh now") { model.poll(account) }
-          Button("Rename…") { actions.rename(account) }
+          Button("Edit profile…", action: actions.editProfiles)
           Divider()
           Button("Turn off usage polling") { model.setPolling(account, on: false) }
         } label: {
@@ -204,7 +204,7 @@ struct AccountCard: View {
         }
         .font(.caption)
       }
-      ProfileChips(model: model, profiles: model.profiles(on: account))
+      ProfileChips(model: model, profiles: model.profiles(on: account), namedByCard: true)
     }
     .padding(12)
     .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
@@ -262,6 +262,8 @@ struct ProfileChips: View {
   @ObservedObject var model: AppModel
   @EnvironmentObject var switcher: Switcher
   let profiles: [Profile]
+  /// The profiles share an account whose card is titled by their names.
+  var namedByCard = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
@@ -269,8 +271,11 @@ struct ProfileChips: View {
         let status = model.statuses[profile.id]
         let running = switcher.match.byProfile[profile.id] != nil
         HStack(spacing: 6) {
-          Text(profile.name).foregroundStyle(.secondary).font(.caption)
-            .fontWeight(switcher.frontmostProfile == profile.id ? .semibold : .regular)
+          // A card titled by its only profile doesn't repeat the name.
+          if !(namedByCard && profiles.count == 1) {
+            Text(profile.name).foregroundStyle(.secondary).font(.caption)
+              .fontWeight(switcher.frontmostProfile == profile.id ? .semibold : .regular)
+          }
           if profile.code != nil {
             Chip(icon: "terminal", text: "Code", status: status?.code, kind: status?.loginKind, model: model)
           }
@@ -341,7 +346,7 @@ struct QuietAccountRow: View {
           .font(.caption)
         Spacer()
         Menu {
-          Button("Rename…") { actions.rename(account) }
+          Button("Edit profile…", action: actions.editProfiles)
         } label: {
           Image(systemName: "ellipsis")
         }
@@ -350,7 +355,7 @@ struct QuietAccountRow: View {
           Button("Turn on") { actions.turnOnPolling(account) }.controlSize(.small)
         }
       }
-      ProfileChips(model: model, profiles: model.profiles(on: account))
+      ProfileChips(model: model, profiles: model.profiles(on: account), namedByCard: true)
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 8)
