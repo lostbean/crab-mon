@@ -19,22 +19,32 @@ public final class GitReader: Sendable {
 
   /// Finds a real git and records its version; nil when none is installed.
   public static func locate(configured: String?, home: String = NSHomeDirectory()) -> GitReader? {
-    let user = String(cString: getpwuid(getuid()).pointee.pw_name)
-    let developerDir: String? = {
-      let result = ProcessRunner.run("/usr/bin/xcode-select", ["-p"], timeout: 5)
-      guard result.outcome == .exited(0) else { return nil }
-      return String(decoding: result.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-    }()
     guard
       let path = GitLocator.choose(
         configured: configured, candidates: GitLocator.candidates(home: home, user: user),
-        developerDir: developerDir, isExecutable: { FileManager.default.isExecutableFile(atPath: $0) })
+        developerDir: developerDir(), isExecutable: { FileManager.default.isExecutableFile(atPath: $0) })
     else { return nil }
     let result = ProcessRunner.run(path, ["--version"], timeout: 5, environment: Git.environment(home: home))
     guard result.outcome == .exited(0) else { return nil }
     let version = String(decoding: result.stdout, as: UTF8.self).trimmingCharacters(
       in: .whitespacesAndNewlines)
     return GitReader(git: path, version: version, home: home)
+  }
+
+  /// Every installed git crab-mon could use, in the order it looks for one: the choices Settings
+  /// offers. Runs `xcode-select`, so call it off the main thread.
+  public static func installed(home: String = NSHomeDirectory()) -> [String] {
+    GitLocator.available(
+      candidates: GitLocator.candidates(home: home, user: user), developerDir: developerDir(),
+      isExecutable: { FileManager.default.isExecutableFile(atPath: $0) })
+  }
+
+  private static var user: String { String(cString: getpwuid(getuid()).pointee.pw_name) }
+
+  private static func developerDir() -> String? {
+    let result = ProcessRunner.run("/usr/bin/xcode-select", ["-p"], timeout: 5)
+    guard result.outcome == .exited(0) else { return nil }
+    return String(decoding: result.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   init(git: String, version: String, home: String, extraEnvironment: [String: String] = [:]) {

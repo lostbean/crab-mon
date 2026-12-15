@@ -287,7 +287,7 @@ These are guesses:
 - The Projects tab lists checkouts changed within the active window or with a live session first, newest change first; the rest fold under one row. Each row shows the main worktree's status, live sessions, extra active worktrees, active branches and the last change; expanded, it lists each worktree with its status and the active branches.
 - Worktree and branch lists come from `for-each-ref` and `worktree list --porcelain`. They refresh on FSEvents of ref-bearing paths only, with 5 s latency and at most one refresh per checkout per 30 s.
 - Last change is the commit time. Prunable worktrees show as "missing".
-- Git is used only after checking that a real git exists: the configured path, then Homebrew, Nix and `/usr/local` locations, and `/usr/bin/git` only when `xcode-select -p` names developer tools that hold git, so the command-line-tools install dialog never appears. The git path is configurable, and `git --version` is recorded in Diagnostics.
+- Git is used only after checking that a real git exists: the configured path, then Homebrew, Nix and `/usr/local` locations, and `/usr/bin/git` only when `xcode-select -p` names developer tools that hold git, so the command-line-tools install dialog never appears. The git is chosen in Settings from a menu: Automatic, each git found in those places named by its source (Homebrew, Nix, Xcode command line tools), or Choose…, an open panel that shows hidden files. `git --version` is recorded in Diagnostics.
 
 ### Processes and ports
 
@@ -302,7 +302,7 @@ These are guesses:
   - each opted-in account is a ring pair in its profile's color, the outer ring the week and the inner one the 5-hour window, each amber from 80% and red from 95%;
   - a ring pair is gray when its reading is stale or failing, and a ring is dashed while it has no reading;
   - the frontmost profile's account is underlined, one dashed ring stands for polling off, and ⚠︎ leads while a warning is open;
-  - CPU and memory are each a symbol and a thick vertical level bar that fills from the bottom, amber from 80% and red from 95%, sampled every 5 s; rings stay for Claude usage alone, so the two kinds read apart at a glance.
+  - CPU and memory are each a moving histogram of the last five minutes, CPU first and with no symbol, to keep the item narrow: ten thin columns, one per 30 s holding that half-minute's peak, newest on the right, amber from 80% and red from 95%, sampled every 5 s. A half-minute with no sample, as after sleep, is an empty column; rings stay for Claude usage alone, so the two kinds read apart at a glance.
 - The exact figures are in the item's accessibility label and in the dropdown. Everything is drawn by layers, at a fixed width per account, so updates never relayout the menu bar.
 - A hidden item on a notched display is detected by geometry, not window occlusion: it is hidden when it has no window, lies off its screen, or starts left of the menu bar area right of the notch. The check runs a few seconds after the item appears, when the screens change, and when the popover opens; it does not poll.
 - While the item is hidden the popover can't be reached, so an alert offers warning notifications once per launch. Declining stops the offer for good.

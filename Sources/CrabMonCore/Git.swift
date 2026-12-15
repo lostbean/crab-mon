@@ -340,6 +340,31 @@ public enum GitLocator {
     if let developerDir, isExecutable(developerDir + "/usr/bin/git") { return "/usr/bin/git" }
     return nil
   }
+
+  /// A short name for where a git comes from, for the Settings menu; a path crab-mon doesn't know
+  /// is shown with the home folder as `~`.
+  public static func source(of path: String, home: String) -> String {
+    switch path {
+    case "/opt/homebrew/bin/git": return "Homebrew"
+    case "/usr/local/bin/git": return "/usr/local"
+    case "/run/current-system/sw/bin/git": return "Nix system profile"
+    case home + "/.nix-profile/bin/git": return "Nix home profile"
+    case "/usr/bin/git": return "Xcode command line tools"
+    default:
+      if path.hasPrefix("/etc/profiles/per-user/") { return "Nix user profile" }
+      return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    }
+  }
+
+  /// Every git `choose` could pick without a configured path, in its order: the choices Settings
+  /// offers.
+  public static func available(candidates: [String], developerDir: String?, isExecutable: (String) -> Bool)
+    -> [String]
+  {
+    var found = candidates.filter(isExecutable)
+    if let developerDir, isExecutable(developerDir + "/usr/bin/git") { found.append("/usr/bin/git") }
+    return found
+  }
 }
 
 /// "Active" (brief §5, UI): changed within the last `days` days.

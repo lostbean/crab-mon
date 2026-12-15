@@ -100,6 +100,29 @@ import Testing
     )
   }
 
+  @Test func theMenuListsEveryInstalledGitInSearchOrder() {
+    let executable: Set<String> = ["/usr/local/bin/git", "/opt/homebrew/bin/git", "/usr/bin/git"]
+    let isExec: (String) -> Bool = { executable.contains($0) }
+    let candidates = ["/opt/homebrew/bin/git", "/usr/local/bin/git", "/run/current-system/sw/bin/git"]
+    #expect(
+      GitLocator.available(candidates: candidates, developerDir: nil, isExecutable: isExec)
+        == ["/opt/homebrew/bin/git", "/usr/local/bin/git"])
+    // The shim is listed only when the developer tools behind it hold a git.
+    #expect(
+      GitLocator.available(
+        candidates: candidates, developerDir: "/Library/Developer/CommandLineTools",
+        isExecutable: { isExec($0) || $0 == "/Library/Developer/CommandLineTools/usr/bin/git" })
+        == ["/opt/homebrew/bin/git", "/usr/local/bin/git", "/usr/bin/git"])
+  }
+
+  @Test func theMenuNamesEachGitBySource() {
+    #expect(GitLocator.source(of: "/opt/homebrew/bin/git", home: "/Users/u") == "Homebrew")
+    #expect(GitLocator.source(of: "/etc/profiles/per-user/u/bin/git", home: "/Users/u") == "Nix user profile")
+    #expect(GitLocator.source(of: "/usr/bin/git", home: "/Users/u") == "Xcode command line tools")
+    #expect(GitLocator.source(of: "/Users/u/bin/git", home: "/Users/u") == "~/bin/git")
+    #expect(GitLocator.source(of: "/opt/git/bin/git", home: "/Users/u") == "/opt/git/bin/git")
+  }
+
   @Test func sessionsAttachToTheDeepestWorktree() {
     let worktrees = ["/r", "/r/.claude/worktrees/a", "/r2"]
     #expect(
