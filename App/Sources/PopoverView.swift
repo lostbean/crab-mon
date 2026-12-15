@@ -2,6 +2,7 @@ import AppKit
 import CrabMonCore
 import CrabMonSystem
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The dropdown (brief §5, UI): tabs, open warnings, then one card per account.
 /// Which tab the popover shows.
@@ -514,6 +515,7 @@ struct SettingsSection: View {
           in: 1...90)
       }
       GitPathField(model: model)
+      TerminalAppPicker(model: model)
       Toggle(
         "Notify me of warnings",
         isOn: Binding(get: { model.notifyWarnings }, set: { model.notifyWarnings = $0 }))
@@ -527,6 +529,45 @@ struct SettingsSection: View {
         }
       }
     }
+  }
+}
+
+/// The apps macOS lists as able to open `.command` files; none is named here (brief §5, Launch and
+/// switch).
+struct TerminalAppPicker: View {
+  @ObservedObject var model: AppModel
+  @State private var apps: [(id: String, name: String)] = []
+  @State private var defaultName = "default app"
+
+  var body: some View {
+    Picker(
+      "Open profile terminals in",
+      selection: Binding(get: { model.terminalApp ?? "" }, set: { model.terminalApp = $0.isEmpty ? nil : $0 })
+    ) {
+      Text("Default (\(defaultName))").tag("")
+      ForEach(apps, id: \.id) { app in Text(app.name).tag(app.id) }
+      if let chosen = model.terminalApp, !apps.contains(where: { $0.id == chosen }) {
+        Text("\(chosen) (not installed)").tag(chosen)
+      }
+    }
+    .pickerStyle(.menu)
+    .onAppear(perform: load)
+  }
+
+  private func load() {
+    guard let type = UTType(filenameExtension: "command") else { return }
+    let workspace = NSWorkspace.shared
+    if let url = workspace.urlForApplication(toOpen: type) { defaultName = Self.name(url) }
+    var seen = Set<String>()
+    apps = workspace.urlsForApplications(toOpen: type).compactMap { url in
+      guard let id = Bundle(url: url)?.bundleIdentifier, seen.insert(id).inserted else { return nil }
+      return (id, Self.name(url))
+    }
+    .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+  }
+
+  private static func name(_ url: URL) -> String {
+    FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
   }
 }
 
