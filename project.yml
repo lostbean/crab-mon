@@ -37,7 +37,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.lostbean.crab-mon
         PRODUCT_NAME: CrabMon
-        MARKETING_VERSION: "0.0.1"
+        MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         CRABMON_FEED_URL: ""
         CRABMON_SPARKLE_KEY: ""
