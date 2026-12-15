@@ -73,6 +73,33 @@ import Testing
     #expect(watcher.check([profile], now: t0.addingTimeInterval(61)).first?.code == .signedOut)
   }
 
+  @Test func keychainItemRemovalWarnsOnTheNextTickWhenTheKeychainFileChanges() throws {
+    try write(home + "/.claude-z/.claude.json", oauth("a"))
+    let keychainFile = home + "/Library/Keychains/login.keychain-db"
+    try write(keychainFile, "with item")
+    let present = LockedBool(true)
+    let asked = LockedInt(0)
+    let profile = Profile(
+      name: "z", colorIndex: 0,
+      code: CodeHalf(isDefault: false, path: home + "/.claude-z", configDirStrings: [home + "/.claude-z"]),
+      desktop: nil, expectedAccount: AccountID("a"))
+    let watcher = AccountWatcher(
+      home: home,
+      keychainExists: { _ in
+        asked.value += 1
+        return present.value
+      })
+    let t0 = Date()
+    #expect(watcher.check([profile], now: t0).first?.code == .matches)
+    #expect(watcher.check([profile], now: t0.addingTimeInterval(5)).first?.code == .matches)
+    #expect(asked.value == 1)  // an unchanged keychain file asks nothing
+
+    present.value = false
+    try write(keychainFile, "item deleted")
+    #expect(watcher.check([profile], now: t0.addingTimeInterval(10)).first?.code == .signedOut)
+    #expect(asked.value == 2)
+  }
+
   @Test func storeRoundTripsAndRefusesNewerFiles() throws {
     let store = SettingsStore(directory: URL(fileURLWithPath: root + "/app"))
     #expect(store.load() == .firstRun)
@@ -159,6 +186,16 @@ final class LockedBool: @unchecked Sendable {
   private var stored: Bool
   init(_ value: Bool) { stored = value }
   var value: Bool {
+    get { lock.withLock { stored } }
+    set { lock.withLock { stored = newValue } }
+  }
+}
+
+final class LockedInt: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored: Int
+  init(_ value: Int) { stored = value }
+  var value: Int {
     get { lock.withLock { stored } }
     set { lock.withLock { stored = newValue } }
   }
