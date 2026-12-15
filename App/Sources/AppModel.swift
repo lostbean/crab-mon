@@ -250,19 +250,15 @@ final class AppModel: ObservableObject {
 
   var profiles: [Profile] { file.profiles }
 
-  /// The account's name; two accounts sharing a name are told apart by their ID's last digits.
+  /// The account's name as shown: the names of the profiles that expect it, joined with "+". An
+  /// account no profile expects, such as a sign-in to the wrong account, keeps the name discovery
+  /// gave it; two such names that collide are told apart by the ID's last digits.
   func label(_ id: AccountID) -> String {
+    let names = profiles(on: id).map(\.name)
+    if !names.isEmpty { return names.joined(separator: " + ") }
     let base = file.label(for: id)
     let shared = file.accountLabels.contains { $0.key != id.raw && $0.value == base }
     return shared ? "\(base) (…\(id.raw.suffix(4)))" : base
-  }
-
-  func rename(_ id: AccountID, to label: String) {
-    let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return }
-    file.accountLabels[id.raw] = trimmed
-    save()
-    notify()
   }
 
   func profiles(on account: AccountID) -> [Profile] { profiles.filter { $0.expectedAccount == account } }

@@ -123,17 +123,18 @@ struct ProfileRow: View {
   @ObservedObject var model: AppModel
   @ObservedObject var switcher: Switcher
   let profile: Profile
-  @State private var name = ""
   @State private var confirmRemove = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 10) {
         ColorSwatch(model: model, profile: profile)
-        TextField("Name", text: $name, onCommit: commitName)
-          .labelsHidden().textFieldStyle(.roundedBorder).frame(maxWidth: 200)
-          .onAppear { name = profile.name }
-          .onChange(of: profile.name) { name = profile.name }
+        NameField(placeholder: "Profile name", value: profile.name) { name in
+          var edited = profile
+          edited.name = name
+          model.update(edited)
+        }
+        .frame(maxWidth: 200)
         Spacer()
         HotkeyRecorder(
           hotkey: profile.hotkey,
@@ -162,17 +163,6 @@ struct ProfileRow: View {
     }
   }
 
-  private func commitName() {
-    let trimmed = name.trimmingCharacters(in: .whitespaces)
-    guard !trimmed.isEmpty else {
-      name = profile.name
-      return
-    }
-    var edited = profile
-    edited.name = trimmed
-    model.update(edited)
-  }
-
   private func describe(_ profile: Profile) -> String {
     var parts: [String] = []
     if let code = profile.code {
@@ -185,8 +175,46 @@ struct ProfileRow: View {
         desktop.isDefault ? "Desktop: default" : "Desktop: " + (desktop.dataDir as NSString).lastPathComponent
       )
     }
-    parts.append(profile.expectedAccount.map { "Account: " + model.label($0) } ?? "No expected account")
+    if let account = profile.expectedAccount {
+      let others = model.profiles(on: account).filter { $0.id != profile.id }.map(\.name)
+      if !others.isEmpty { parts.append("Same account as " + others.joined(separator: ", ")) }
+    } else {
+      parts.append("No expected account")
+    }
     return parts.joined(separator: " · ")
+  }
+}
+
+/// A name that saves on Return, when the field loses focus, and when the window closes; an empty
+/// name puts the saved one back.
+struct NameField: View {
+  let placeholder: String
+  let value: String
+  let commit: (String) -> Void
+  @State private var text = ""
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    TextField(placeholder, text: $text)
+      .labelsHidden()
+      .textFieldStyle(.roundedBorder)
+      .focused($focused)
+      .onSubmit(save)
+      .onChange(of: focused) {
+        if !focused { save() }
+      }
+      .onAppear { text = value }
+      .onChange(of: value) { text = value }
+      .onDisappear(perform: save)
+  }
+
+  private func save() {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty || trimmed == value {
+      text = value
+    } else {
+      commit(trimmed)
+    }
   }
 }
 
