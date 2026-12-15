@@ -23,13 +23,8 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
   private let warningLayer = CALayer()
   private var appearanceObservation: NSKeyValueObservation?
   var onDiscover: (() -> Void)?
-  var onProfiles: (() -> Void)?
+  var onSettings: (() -> Void)?
   var onOpen: (() -> Void)?
-  /// Set only in builds that can update themselves.
-  var onCheckUpdates: (() -> Void)? {
-    didSet { actionsBox.checkUpdates = onCheckUpdates }
-  }
-  private let actionsBox = UpdateActions()
 
   init(model: AppModel, switcher: Switcher, projects: ProjectsModel) {
     self.model = model
@@ -59,12 +54,12 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
         self?.popover.performClose(nil)
         self?.onDiscover?()
       },
-      profiles: { [weak self] in
+      settings: { [weak self] in
         self?.popover.performClose(nil)
-        self?.onProfiles?()
+        self?.onSettings?()
       },
       turnOnPolling: { [weak self] in self?.confirmPolling($0) },
-      rename: { [weak self] in self?.rename($0) }, updates: actionsBox)
+      rename: { [weak self] in self?.rename($0) })
     let hosting = NSHostingController(
       rootView: PopoverView(model: model, projects: projects, nav: nav, actions: actions).environmentObject(
         switcher))

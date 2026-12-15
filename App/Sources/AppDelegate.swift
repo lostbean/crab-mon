@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private let journal = LaunchJournal()
   private let model = AppModel()
   private let discovery = DiscoveryWindowController()
-  private let profilesWindow = ProfilesWindowController()
+  private let settingsWindow = SettingsWindowController()
   private lazy var switcher = Switcher(model: model)
   private var usageItem: UsageStatusItem?
   private var safeModeItem: SafeModeItem?
@@ -37,9 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let usageItem = UsageStatusItem(model: model, switcher: switcher, projects: projects)
     usageItem.onDiscover = { [weak self] in self?.showDiscovery() }
-    usageItem.onProfiles = { [weak self] in self?.showProfiles() }
+    usageItem.onSettings = { [weak self] in self?.showSettings() }
     usageItem.onOpen = { [weak self] in self?.notch.check() }
-    if Updater.isAvailable { usageItem.onCheckUpdates = { [weak self] in self?.updater.checkNow() } }
     self.usageItem = usageItem
     model.onChange = { [weak self] in
       self?.usageItem?.render()
@@ -62,6 +61,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     switcher.onChange = { [weak usageItem] in usageItem?.render() }
     switcher.start()
     #if DEBUG
+      // For visual checks: `-crabmonOpenSettings general` opens Settings on that tab; with
+      // `-crabmonSnapshot <png>` its window is written there after 6 s.
+      if let name = UserDefaults.standard.string(forKey: "crabmonOpenSettings"),
+        let tab = SettingsWindowController.Tab.allCases.first(where: { $0.title.lowercased() == name })
+      {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+          MainActor.assumeIsolated { self?.showSettings(tab: tab) }
+        }
+        if let path = UserDefaults.standard.string(forKey: "crabmonSnapshot") {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            MainActor.assumeIsolated { self?.settingsWindow.snapshot(to: path) }
+          }
+        }
+      }
       // For visual checks: launch with `-crabmonOpenTab projects` to open the popover on that tab.
       if let name = UserDefaults.standard.string(forKey: "crabmonOpenTab"),
         let tab = PopoverView.Tab.allCases.first(where: { $0.rawValue.lowercased() == name })
@@ -122,8 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  private func showProfiles() {
-    profilesWindow.show(model: model, switcher: switcher) { [weak self] in self?.showDiscovery() }
+  private func showSettings(tab: SettingsWindowController.Tab? = nil) {
+    let check: (() -> Void)? = Updater.isAvailable ? { [weak self] in self?.updater.checkNow() } : nil
+    settingsWindow.show(model: model, switcher: switcher, checkUpdates: check, tab: tab) { [weak self] in
+      self?.showDiscovery()
+    }
   }
 
   private func showDiscovery() { discovery.show(model: model) }

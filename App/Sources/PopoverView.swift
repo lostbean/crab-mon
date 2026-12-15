@@ -2,7 +2,6 @@ import AppKit
 import CrabMonCore
 import CrabMonSystem
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// The dropdown (brief §5, UI): tabs, open warnings, then one card per account.
 /// Which tab the popover shows.
@@ -47,9 +46,7 @@ struct PopoverView: View {
           case .accounts: AccountsTab(model: model, actions: actions) { tab = .diagnostics }
           case .projects: ProjectsTab(projects: projects, model: model)
           case .ports: PortsTab(projects: projects)
-          case .system:
-            SystemTab(model: model)
-            SettingsSection(model: model, updates: actions.updates)
+          case .system: SystemTab(model: model)
           case .diagnostics: DiagnosticsTab(model: model, projects: projects)
           }
         }
@@ -59,7 +56,7 @@ struct PopoverView: View {
       .fixedSize(horizontal: false, vertical: true)
       Divider()
       HStack(spacing: 14) {
-        Button("Profiles…", action: actions.profiles)
+        Button("Settings…", action: actions.settings)
         Spacer()
         if tab == .projects {
           if !projects.checkouts.isEmpty { Button("Refresh", action: projects.popoverOpened) }
@@ -82,16 +79,9 @@ struct PopoverView: View {
 /// Things the popover asks its owner to do: they open windows or alerts outside the popover.
 struct PopoverActions {
   let discover: () -> Void
-  let profiles: () -> Void
+  let settings: () -> Void
   let turnOnPolling: (AccountID) -> Void
   let rename: (AccountID) -> Void
-  let updates: UpdateActions
-}
-
-/// "Check now", set once the updater exists; nil in builds that cannot update themselves.
-@MainActor
-final class UpdateActions {
-  var checkUpdates: (() -> Void)?
 }
 
 // MARK: Accounts
@@ -488,147 +478,6 @@ struct SystemTab: View {
     }
     let pages = HostSampler.memoryPages()
     if pages != memory { memory = pages }
-  }
-}
-
-/// The closed list of settings (brief §5, UI).
-struct SettingsSection: View {
-  @ObservedObject var model: AppModel
-  let updates: UpdateActions
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Divider().padding(.vertical, 4)
-      Text("Settings").font(.caption).foregroundStyle(.secondary)
-      HStack {
-        Text("Fetch idle accounts every")
-        Spacer()
-        Stepper(
-          "\(model.idlePollMinutes) min",
-          value: Binding(get: { model.idlePollMinutes }, set: { model.idlePollMinutes = $0 }),
-          in: PollCadence.idleRange, step: 5)
-      }
-      Text("Accounts with a live session or in front are fetched every 5 min.")
-        .font(.caption).foregroundStyle(.secondary)
-      Toggle(
-        "Show CPU and memory in the menu bar",
-        isOn: Binding(get: { model.showResourcesItem }, set: { model.showResourcesItem = $0 }))
-      HStack {
-        Text("Active means changed within")
-        Spacer()
-        Stepper(
-          "\(model.activeDays) days",
-          value: Binding(get: { model.activeDays }, set: { model.activeDays = $0 }),
-          in: 1...90)
-      }
-      GitPathField(model: model)
-      TerminalAppPicker(model: model)
-      Toggle(
-        "Notify me of warnings",
-        isOn: Binding(get: { model.notifyWarnings }, set: { model.notifyWarnings = $0 }))
-      if let check = updates.checkUpdates {
-        HStack {
-          Toggle(
-            "Check for updates daily",
-            isOn: Binding(get: { model.checkForUpdates }, set: { model.checkForUpdates = $0 }))
-          Spacer()
-          Button("Check now", action: check).controlSize(.small)
-        }
-      }
-    }
-  }
-}
-
-/// The apps macOS lists as able to open `.command` files; none is named here (brief §5, Launch and
-/// switch).
-struct TerminalAppPicker: View {
-  @ObservedObject var model: AppModel
-  @State private var apps: [(id: String, name: String)] = []
-  @State private var defaultName = "default app"
-
-  var body: some View {
-    Picker(
-      "Open profile terminals in",
-      selection: Binding(get: { model.terminalApp ?? "" }, set: { model.terminalApp = $0.isEmpty ? nil : $0 })
-    ) {
-      Text("Default (\(defaultName))").tag("")
-      ForEach(apps, id: \.id) { app in Text(app.name).tag(app.id) }
-      if let chosen = model.terminalApp, !apps.contains(where: { $0.id == chosen }) {
-        Text("\(chosen) (not installed)").tag(chosen)
-      }
-    }
-    .pickerStyle(.menu)
-    .onAppear(perform: load)
-  }
-
-  private func load() {
-    guard let type = UTType(filenameExtension: "command") else { return }
-    let workspace = NSWorkspace.shared
-    if let url = workspace.urlForApplication(toOpen: type) { defaultName = Self.name(url) }
-    var seen = Set<String>()
-    apps = workspace.urlsForApplications(toOpen: type).compactMap { url in
-      guard let id = Bundle(url: url)?.bundleIdentifier, seen.insert(id).inserted else { return nil }
-      return (id, Self.name(url))
-    }
-    .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-  }
-
-  private static func name(_ url: URL) -> String {
-    FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
-  }
-}
-
-/// The git crab-mon uses (brief §5, Watched checkouts): automatic, one of the gits installed in
-/// the places crab-mon looks, or any file chosen in an open panel that shows hidden files.
-struct GitPathField: View {
-  @ObservedObject var model: AppModel
-  @State private var installed: [String] = []
-  private static let choose = "\u{0}choose"
-
-  var body: some View {
-    Picker(
-      "Git",
-      selection: Binding(
-        get: { model.gitPath },
-        set: { choice in
-          if choice == Self.choose { pick() } else { model.gitPath = choice }
-        })
-    ) {
-      Text(installed.first.map { "Automatic (\(Self.source($0)))" } ?? "Automatic").tag("")
-      Divider()
-      ForEach(installed, id: \.self) { path in Text(Self.source(path)).tag(path) }
-      if !model.gitPath.isEmpty, !installed.contains(model.gitPath) {
-        Text(Self.source(model.gitPath)).tag(model.gitPath)
-      }
-      Divider()
-      Text("Choose…").tag(Self.choose)
-    }
-    .pickerStyle(.menu)
-    .help(
-      ((model.gitPath.isEmpty ? installed.first : model.gitPath).map { "Uses \($0). " } ?? "")
-        + "Automatic looks in Homebrew, /usr/local, Nix and Xcode's command line tools, in that order."
-    )
-    .task { installed = await Task.detached { GitReader.installed() }.value }
-  }
-
-  private static func source(_ path: String) -> String {
-    GitLocator.source(of: path, home: NSHomeDirectory())
-  }
-
-  private func pick() {
-    let panel = NSOpenPanel()
-    panel.title = "Choose git"
-    panel.prompt = "Use"
-    panel.canChooseFiles = true
-    panel.canChooseDirectories = false
-    panel.showsHiddenFiles = true
-    panel.treatsFilePackagesAsDirectories = true
-    panel.directoryURL = URL(
-      fileURLWithPath: (model.gitPath as NSString).deletingLastPathComponent.isEmpty
-        ? "/usr/local/bin" : (model.gitPath as NSString).deletingLastPathComponent)
-    NSApp.activate()
-    guard panel.runModal() == .OK, let url = panel.url else { return }
-    model.gitPath = url.path
   }
 }
 

@@ -313,7 +313,11 @@ These are guesses:
   - an account with polling off is one dashed row with a Turn on button;
   - accounts have user names; two accounts with one name are told apart by their ID's last 4 characters.
 - Dropdown tabs: Accounts, Projects, Ports, System, Diagnostics. A tab appears once its wave is built. A problem line links to Diagnostics; while offline, a banner says figures resume when the network is back.
-- Settings is a closed list, in the System tab: the idle fetch interval, whether CPU and memory show, the active window in days, the git path, the app that opens profile terminals, warning notifications, and, in release builds, daily update checks with a Check now button. Watched folders are edited in the Projects tab.
+- Settings is one window, opened by Settings… in the dropdown's footer, with a toolbar of two tabs in the macOS settings style, both grouped forms:
+  - Profiles edits each profile: name, color (a swatch that opens the palette), hotkey, Open terminal and Remove. It names the Claude Desktop in use and offers Find profiles again…;
+  - General is the closed list of settings: the idle fetch interval, whether CPU and memory show, the active window in days, the git path, the app that opens profile terminals, warning notifications, and, in release builds, daily update checks with a Check now button.
+
+  The System tab shows only CPU and memory. Watched folders are edited in the Projects tab.
 - First run: discovery, then confirm, then add watched folders.
 - "Active" means changed within 7 days, adjustable.
 
