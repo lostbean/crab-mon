@@ -298,7 +298,7 @@ These are guesses:
   - each opted-in account is a ring pair in its profile's color, the outer ring the week and the inner one the 5-hour window, each amber from 80% and red from 95%;
   - a ring pair is gray when its reading is stale or failing, and a ring is dashed while it has no reading;
   - the frontmost profile's account is underlined, one dashed ring stands for polling off, and ⚠︎ leads while a warning is open;
-  - CPU and memory are each a symbol and a ring, sampled every 5 s.
+  - CPU and memory are each a symbol and a thick level bar, amber from 80% and red from 95%, sampled every 5 s; rings stay for Claude usage alone, so the two kinds read apart at a glance.
 - The exact figures are in the item's accessibility label and in the dropdown. Everything is drawn by layers, at a fixed width per account, so updates never relayout the menu bar.
 - A hidden item on a notched display is detected by geometry, not window occlusion: it is hidden when it has no window, lies off its screen, or starts left of the menu bar area right of the notch. The check runs a few seconds after the item appears, when the screens change, and when the popover opens; it does not poll.
 - While the item is hidden the popover can't be reached, so an alert offers warning notifications once per launch. Declining stops the offer for good.

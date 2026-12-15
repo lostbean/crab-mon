@@ -3,7 +3,8 @@ import CrabMonCore
 import CrabMonSystem
 
 /// CPU and memory at the trailing end of the Usage item, every 5 s (brief §5, UI and Sampling).
-/// Each is the metric's symbol and a ring like an account's, tinted amber from 80% and red from 95%.
+/// Each is the metric's symbol and a thick level bar, tinted amber from 80% and red from 95%; rings
+/// are kept for Claude usage, so the two kinds read apart.
 ///
 /// Everything is drawn by layers: setting a status button's title costs ~30 ms of CPU per update
 /// (measured), a layer change ~1 ms, which keeps the closed-state budget (brief §3). The segment's
@@ -14,7 +15,7 @@ final class ResourcesSegment {
     let symbol: String
     let name: String
     let icon = CALayer()
-    let ring = RingLayer(radius: ResourcesSegment.radius, lineWidth: ResourcesSegment.lineWidth)
+    let bar = BarLayer()
     var percent: Int?
   }
 
@@ -28,15 +29,14 @@ final class ResourcesSegment {
   private var appearanceObservation: NSKeyValueObservation?
 
   // Geometry, in points.
-  private static let radius: CGFloat = 5.5
-  private static let lineWidth: CGFloat = 2
   private let iconSize: CGFloat = 13
-  private var ringSize: CGFloat { 2 * Self.radius + Self.lineWidth }
+  private let barWidth: CGFloat = 22
+  private let barHeight: CGFloat = 7
   /// The gap before the segment and between the gauges: the Usage item's gap between accounts.
   private let gap = UsageStatusItem.gap
 
   /// The segment's fixed width.
-  var width: CGFloat { 2 * (gap + iconSize + 2 + ringSize) }
+  var width: CGFloat { 2 * (gap + iconSize + 2 + barWidth) }
 
   init(button: NSStatusBarButton) {
     self.button = button
@@ -45,7 +45,7 @@ final class ResourcesSegment {
     for gauge in gauges {
       gauge.icon.contentsGravity = .resizeAspect
       gauge.icon.contentsScale = scale
-      for layer in [gauge.icon, gauge.ring.layer] { button.layer?.addSublayer(layer) }
+      for layer in [gauge.icon, gauge.bar.layer] { button.layer?.addSublayer(layer) }
     }
     appearanceObservation = button.observe(\.effectiveAppearance) { [weak self] _, _ in
       MainActor.assumeIsolated { self?.redrawAll() }
@@ -72,8 +72,9 @@ final class ResourcesSegment {
       x += gap
       gauge.icon.frame = CGRect(x: x, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
       x += iconSize + 2
-      gauge.ring.place(center: CGPoint(x: x + ringSize / 2, y: bounds.midY), flipped: button.isFlipped)
-      x += ringSize
+      gauge.bar.place(
+        CGRect(x: x, y: ((bounds.height - barHeight) / 2).rounded(), width: barWidth, height: barHeight))
+      x += barWidth
     }
     CATransaction.commit()
     redrawAll()
@@ -84,7 +85,7 @@ final class ResourcesSegment {
     timer?.invalidate()
     timer = nil
     for gauge in gauges {
-      for layer in [gauge.icon, gauge.ring.layer] { layer.removeFromSuperlayer() }
+      for layer in [gauge.icon, gauge.bar.layer] { layer.removeFromSuperlayer() }
     }
   }
 
@@ -128,7 +129,7 @@ final class ResourcesSegment {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     gauge.icon.contents = icon
-    gauge.ring.set(level: gauge.percent.map { Double($0) / 100 }, color: color, track: track)
+    gauge.bar.set(level: gauge.percent.map { Double($0) / 100 }, color: color, track: track)
     CATransaction.commit()
   }
 }
