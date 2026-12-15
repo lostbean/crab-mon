@@ -297,6 +297,7 @@ These are guesses:
 
 ### UI
 
+- The app icon is a crab whose body is the menu bar's two usage rings, blue for the week and orange for the 5-hour window, with coral claws, on navy. Its source is `App/Icon/AppIcon.svg`; `scripts/render-icon.sh` renders the icon set, whose PNGs are committed so builds need no Inkscape.
 - One status item, the author's call in W8: Claude usage, then CPU and memory while that setting is on. Worktrees, branches and ports live only in the dropdown.
 - The item draws levels, not numbers:
   - each opted-in account is a ring pair in its profile's color, the outer ring the week and the inner one the 5-hour window, each amber from 80% and red from 95%;
