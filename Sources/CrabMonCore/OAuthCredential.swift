@@ -24,6 +24,12 @@ public struct OAuthCredential: Sendable, CustomStringConvertible, CustomDebugStr
       OAuthCredential(accessToken: token, expiresAt: expiry, accountID: oauth["accountUuid"] as? String))
   }
 
+  /// A credential for another account can't give this account's usage (brief §4, Error states).
+  public func problem(forAccount raw: String) -> SourceProblem? {
+    guard let accountID, accountID != raw else { return nil }
+    return .loginOnOtherAccount
+  }
+
   public func isValid(at now: Date) -> Bool { expiresAt.map { $0 > now } ?? true }
 
   public var authorizationHeader: String { "Bearer \(accessToken)" }

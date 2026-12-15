@@ -124,6 +124,8 @@ Fixes to the adapter ship as app releases.
 - offline
 - transient
 - token expired
+- no usage source: no Claude Code login is found for the account
+- login on another account: the Code login the account's profile uses holds a different account. The default config dir is shared with Claude Desktop's built-in Claude Code, which can switch it, so the next step says so and suggests a config dir of the profile's own
 - not available for this plan or login type
 - access denied (Keychain or TCC)
 - timed out
@@ -230,6 +232,8 @@ These are guesses:
   - hashed common spellings matched to Keychain items, most recent first;
   - Desktop data dirs that hold a `config.json`;
   - the running Desktop instances.
+
+  Each new account is named after the profile that expects it, then after a profile it was only seen in, with the half added. Two accounts never get the same name, and a cleared name is stored as none.
 
   Orphan items are listed by name and age, and never proposed. Ambiguous pairings and mismatched halves are shown as explicit choices and never pinned silently.
 - **Login kind** per Code dir: OAuth subscription, API key or cloud provider, or unknown. Only OAuth gets usage and account warnings.
