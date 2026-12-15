@@ -287,7 +287,7 @@ These are guesses:
 - The Projects tab lists checkouts changed within the active window or with a live session first, newest change first; the rest fold under one row. Each row shows the main worktree's status, live sessions, extra active worktrees, active branches and the last change; expanded, it lists each worktree with its status and the active branches.
 - Worktree and branch lists come from `for-each-ref` and `worktree list --porcelain`. They refresh on FSEvents of ref-bearing paths only, with 5 s latency and at most one refresh per checkout per 30 s.
 - Last change is the commit time. Prunable worktrees show as "missing".
-- Git is used only after checking that a real git exists: the configured path, then Homebrew, Nix and `/usr/local` locations, and `/usr/bin/git` only when `xcode-select -p` names developer tools that hold git, so the command-line-tools install dialog never appears. The git path is configurable, and `git --version` is recorded in Diagnostics.
+- Git is used only after checking that a real git exists: the configured path, then Homebrew, Nix and `/usr/local` locations, and `/usr/bin/git` only when `xcode-select -p` names developer tools that hold git, so the command-line-tools install dialog never appears. The git is chosen in Settings from a menu: Automatic, each git found in those places named by its source (Homebrew, Nix, Xcode command line tools), or Choose…, an open panel that shows hidden files. `git --version` is recorded in Diagnostics.
 
 ### Processes and ports
 

@@ -578,19 +578,57 @@ struct TerminalAppPicker: View {
   }
 }
 
+/// The git crab-mon uses (brief §5, Watched checkouts): automatic, one of the gits installed in
+/// the places crab-mon looks, or any file chosen in an open panel that shows hidden files.
 struct GitPathField: View {
   @ObservedObject var model: AppModel
-  @State private var text = ""
+  @State private var installed: [String] = []
+  private static let choose = "\u{0}choose"
 
   var body: some View {
-    HStack {
-      Text("git")
-      TextField("found automatically", text: $text)
-        .textFieldStyle(.roundedBorder)
-        .onSubmit { model.gitPath = text }
-        .onAppear { text = model.gitPath }
+    Picker(
+      "Git",
+      selection: Binding(
+        get: { model.gitPath },
+        set: { choice in
+          if choice == Self.choose { pick() } else { model.gitPath = choice }
+        })
+    ) {
+      Text(installed.first.map { "Automatic (\(Self.source($0)))" } ?? "Automatic").tag("")
+      Divider()
+      ForEach(installed, id: \.self) { path in Text(Self.source(path)).tag(path) }
+      if !model.gitPath.isEmpty, !installed.contains(model.gitPath) {
+        Text(Self.source(model.gitPath)).tag(model.gitPath)
+      }
+      Divider()
+      Text("Choose…").tag(Self.choose)
     }
-    .help("The git to use. Leave empty to use Homebrew's, Nix's or Xcode's.")
+    .pickerStyle(.menu)
+    .help(
+      ((model.gitPath.isEmpty ? installed.first : model.gitPath).map { "Uses \($0). " } ?? "")
+        + "Automatic looks in Homebrew, /usr/local, Nix and Xcode's command line tools, in that order."
+    )
+    .task { installed = await Task.detached { GitReader.installed() }.value }
+  }
+
+  private static func source(_ path: String) -> String {
+    GitLocator.source(of: path, home: NSHomeDirectory())
+  }
+
+  private func pick() {
+    let panel = NSOpenPanel()
+    panel.title = "Choose git"
+    panel.prompt = "Use"
+    panel.canChooseFiles = true
+    panel.canChooseDirectories = false
+    panel.showsHiddenFiles = true
+    panel.treatsFilePackagesAsDirectories = true
+    panel.directoryURL = URL(
+      fileURLWithPath: (model.gitPath as NSString).deletingLastPathComponent.isEmpty
+        ? "/usr/local/bin" : (model.gitPath as NSString).deletingLastPathComponent)
+    NSApp.activate()
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    model.gitPath = url.path
   }
 }
 
