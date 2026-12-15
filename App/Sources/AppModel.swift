@@ -134,6 +134,16 @@ final class AppModel: ObservableObject {
     }
   }
 
+  /// Bundle ID of the app that opens profile terminals; nil uses the default for `.command` files.
+  var terminalApp: String? {
+    get { file.terminalApp }
+    set {
+      file.terminalApp = newValue
+      save()
+      notify()
+    }
+  }
+
   var notifyWarnings: Bool {
     get { file.notifyWarnings }
     set {

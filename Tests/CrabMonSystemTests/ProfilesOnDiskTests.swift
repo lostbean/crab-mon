@@ -100,6 +100,21 @@ import Testing
     #expect(asked.value == 2)
   }
 
+  @Test func terminalAppIsUnsetInOlderFilesAndKeptOnceChosen() throws {
+    let older = #"{"version":4,"profiles":[],"notifyWarnings":true}"#
+    guard case .success(var file) = SettingsFile.decode(Data(older.utf8)) else {
+      Issue.record("a version 4 file without the terminal app must load")
+      return
+    }
+    #expect(file.terminalApp == nil)
+    #expect(file.notifyWarnings)
+
+    file.terminalApp = "net.kovidgoyal.kitty"
+    let store = SettingsStore(directory: URL(fileURLWithPath: root + "/terminal"))
+    try store.save(file)
+    #expect(store.load() == .loaded(file))
+  }
+
   @Test func storeRoundTripsAndRefusesNewerFiles() throws {
     let store = SettingsStore(directory: URL(fileURLWithPath: root + "/app"))
     #expect(store.load() == .firstRun)

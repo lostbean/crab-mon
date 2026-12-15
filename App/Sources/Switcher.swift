@@ -146,8 +146,8 @@ final class Switcher: ObservableObject {
     }
   }
 
-  /// Writes the profile's `.command` file under crab-mon's folder and opens it with the user's
-  /// default app for that type (brief §5, Launch and switch).
+  /// Writes the profile's `.command` file under crab-mon's folder and opens it with the app chosen
+  /// in Settings, or the default app for that type (brief §5, Launch and switch).
   func openTerminal(_ profile: Profile) {
     problem = nil
     guard let code = profile.code else { return }
@@ -159,7 +159,21 @@ final class Switcher: ObservableObject {
       try Data(TerminalScript.contents(for: code, profileName: profile.name).utf8).write(
         to: url, options: .atomic)
       try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
-      NSWorkspace.shared.open(url)
+      guard let id = model.terminalApp else {
+        NSWorkspace.shared.open(url)
+        return
+      }
+      guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else {
+        problem = "The terminal app chosen in Settings isn't installed; opened with the default app."
+        NSWorkspace.shared.open(url)
+        return
+      }
+      NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) {
+        _, error in
+        guard let error else { return }
+        let message = error.localizedDescription
+        Task { @MainActor [weak self] in self?.problem = "The terminal didn't open: \(message)" }
+      }
     } catch {
       problem = "The terminal file couldn't be written."
     }

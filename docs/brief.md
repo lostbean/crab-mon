@@ -250,7 +250,7 @@ These are guesses:
 - Instances are identified from main processes only, with argv taken from KERN_PROCARGS2 as a single `--flag=value` argument.
 - A hotkey activates the instance, or launches it only while the `--user-data-dir` reader is healthy. For a profile with no Desktop half, the hotkey opens its terminal. Hotkeys are optional, never assigned by default, and need ⌘, ⌃ or ⌥; one another app holds shows as "in use".
 - Hotkeys use Carbon `RegisterEventHotKey`.
-- "Open terminal" writes one `.command` file per profile under crab-mon's folder and opens it with the user's default app for that file type.
+- "Open terminal" writes one `.command` file per profile under crab-mon's folder and opens it with the app chosen in Settings, or the user's default app for that file type when none is chosen. The choices are the apps macOS lists as able to open `.command` files, so no terminal is named in crab-mon. A chosen app that is no longer installed falls back to the default and says so.
 
 ### Usage
 
@@ -309,14 +309,14 @@ These are guesses:
   - an account with polling off is one dashed row with a Turn on button;
   - accounts have user names; two accounts with one name are told apart by their ID's last 4 characters.
 - Dropdown tabs: Accounts, Projects, Ports, System, Diagnostics. A tab appears once its wave is built. A problem line links to Diagnostics; while offline, a banner says figures resume when the network is back.
-- Settings is a closed list, in the System tab: the idle fetch interval, whether CPU and memory show, the active window in days, the git path, warning notifications, and, in release builds, daily update checks with a Check now button. Watched folders are edited in the Projects tab.
+- Settings is a closed list, in the System tab: the idle fetch interval, whether CPU and memory show, the active window in days, the git path, the app that opens profile terminals, warning notifications, and, in release builds, daily update checks with a Check now button. Watched folders are edited in the Projects tab.
 - First run: discovery, then confirm, then add watched folders.
 - "Active" means changed within 7 days, adjustable.
 
 ### Reliability
 
 - Safe mode after 2 launches in a row that ended within 30 s without a clean quit. Safe mode runs no source and shows one item that says why, with Copy diagnostics and Start normally. `launches.json` keeps the last 10 launches.
-- Versioned settings in `settings.json`, backed up to `backups/` before each migration (version 1 was `profiles.json`; version 3 adds watched folders; version 4 adds merging, notifications and update checks, all off). A newer or unreadable file is refused and left untouched.
+- Versioned settings in `settings.json`, backed up to `backups/` before each migration (version 1 was `profiles.json`; version 3 adds watched folders; version 4 adds merging, notifications and update checks, all off, and later the terminal app, unset; an added field with a default needs no new version). A newer or unreadable file is refused and left untouched.
 - Each source runs on its own queue. A pass running past 10 s marks the source timed out, and no second pass starts until it returns.
 - Child processes run in their own process group, are killed as a group at their timeout, and are counted while alive; Diagnostics shows any still alive.
 - Parsers never crash on external data.

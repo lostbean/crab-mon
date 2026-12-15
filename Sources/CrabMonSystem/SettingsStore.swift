@@ -5,7 +5,8 @@ import Foundation
 /// written atomically with 0600. Version 1 was profiles.json (W3–W4); version 2 adds the settings;
 /// version 3 adds watched folders, the git path, the active window and a Work item switch, no
 /// longer read since the Work item was dropped; version 4 adds warning notifications and update
-/// checks, both off.
+/// checks, both off, and later the terminal app, unset: an added field with a default needs no new
+/// version.
 public struct SettingsFile: Codable, Equatable, Sendable {
   public static let currentVersion = 4
 
@@ -32,13 +33,17 @@ public struct SettingsFile: Codable, Equatable, Sendable {
   public var checkForUpdates: Bool
   /// The offer made when the notch hides the item was declined; it is not shown again.
   public var notchOfferDismissed: Bool
+  /// Bundle ID of the app that opens profile terminals; nil uses the default app for `.command`
+  /// files (brief §5, Launch and switch).
+  public var terminalApp: String?
 
   public init(
     profiles: [Profile] = [], accountLabels: [String: String] = [:], acknowledgedWarnings: [String] = [],
     usagePolling: [String] = [], idlePollMinutes: Int = PollCadence.defaultIdleMinutes,
     showResourcesItem: Bool = true, watchedFolders: [WatchedFolder] = [], gitPath: String? = nil,
     activeDays: Int = Activity.defaultDays,
-    notifyWarnings: Bool = false, checkForUpdates: Bool = false, notchOfferDismissed: Bool = false
+    notifyWarnings: Bool = false, checkForUpdates: Bool = false, notchOfferDismissed: Bool = false,
+    terminalApp: String? = nil
   ) {
     version = Self.currentVersion
     self.profiles = profiles
@@ -53,6 +58,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     self.notifyWarnings = notifyWarnings
     self.checkForUpdates = checkForUpdates
     self.notchOfferDismissed = notchOfferDismissed
+    self.terminalApp = terminalApp
   }
 
   public init(from decoder: Decoder) throws {
@@ -71,6 +77,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     notifyWarnings = try c.decodeIfPresent(Bool.self, forKey: .notifyWarnings) ?? false
     checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? false
     notchOfferDismissed = try c.decodeIfPresent(Bool.self, forKey: .notchOfferDismissed) ?? false
+    terminalApp = try c.decodeIfPresent(String.self, forKey: .terminalApp)
   }
 
   public enum DecodeIssue: Error, Equatable, Sendable {
