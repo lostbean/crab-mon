@@ -65,7 +65,10 @@ final class AppModel: ObservableObject {
     }
     record("settings", storeProblem ?? "ok")
     let tick = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated { self?.check() }
+      MainActor.assumeIsolated {
+        self?.check()
+        self?.checkStaleness()
+      }
     }
     tick.tolerance = 1
     RunLoop.main.add(tick, forMode: .common)
@@ -352,7 +355,14 @@ final class AppModel: ObservableObject {
     }
     let next = Dictionary(uniqueKeysWithValues: result.map { ($0.profileID, $0) })
     guard next != statuses else { return }
+    // Desktop signed in or saved new usage figures: read them now, not at the next poll.
+    let updated = result.filter {
+      let old = statuses[$0.profileID]
+      return $0.desktopUsageSaved != nil
+        && (old?.desktopUsageSaved != $0.desktopUsageSaved || old?.desktopAccount != $0.desktopAccount)
+    }.compactMap(\.desktopAccount)
     statuses = next
+    for account in Set(updated).intersection(pollingAccounts) { schedule(account, after: 0) }
     notify()
   }
 
@@ -368,13 +378,31 @@ final class AppModel: ObservableObject {
 
   // MARK: Usage
 
-  /// Accounts that can have usage: each OAuth Code half's expected account, once.
+  /// Accounts whose reading is stale; kept so the item and dropdown redraw when one becomes so.
+  private var staleAccounts: Set<AccountID> = []
+
+  func isStale(_ account: AccountID, now: Date = Date()) -> Bool {
+    guard let reading = usage[account]?.reading else { return false }
+    return now.timeIntervalSince(reading.fetchedAt)
+      > PollCadence.staleAfter(isActive: isActive(account), idleMinutes: file.idlePollMinutes)
+  }
+
+  private func checkStaleness() {
+    let next = Set(pollingAccounts.filter { isStale($0) })
+    guard next != staleAccounts else { return }
+    staleAccounts = next
+    notify()
+  }
+
+  /// Accounts that can have usage: each one expected by a profile with a Desktop half or an OAuth
+  /// Code half, once.
   var usageAccounts: [AccountID] {
     var seen: Set<AccountID> = []
     return profiles.compactMap { profile in
-      guard profile.code != nil, let account = profile.expectedAccount,
-        statuses[profile.id]?.loginKind != .apiKey, statuses[profile.id]?.loginKind != .cloudProvider,
-        seen.insert(account).inserted
+      let kind = statuses[profile.id]?.loginKind
+      let hasSource =
+        profile.desktop != nil || (profile.code != nil && kind != .apiKey && kind != .cloudProvider)
+      guard hasSource, let account = profile.expectedAccount, seen.insert(account).inserted
       else { return nil }
       return account
     }
@@ -415,6 +443,8 @@ final class AppModel: ObservableObject {
     if age > 5 * 60 { poll(account) }
   }
 
+  /// Desktop's own saved figures first; the Code token and the endpoint only when those are not
+  /// current, since the token expires 8 h after Claude Code was last used in a terminal.
   func poll(_ account: AccountID) {
     guard isPolling(account), usage[account]?.inFlight != true else { return }
     guard !offline else {
@@ -422,32 +452,48 @@ final class AppModel: ObservableObject {
       notify()
       return
     }
-    guard let code = codeHalf(for: account) else {
-      finish(account, .failure(.noToken))
-      return
-    }
     usage[account, default: UsageState()].inFlight = true
     let client = client
-    let item = code.keychainItem
+    let item = codeHalf(for: account)?.keychainItem
+    let home = NSHomeDirectory()
+    let dataDirs = profiles.filter { statuses[$0.id]?.desktopAccount == account }
+      .compactMap { $0.desktop?.dataDir }
+    let stateFiles = profiles.compactMap { $0.code?.stateFile(home: home) }
     Task { [weak self] in
-      let result = await Task.detached(priority: .utility) {
-        () async -> Result<UsageReading, SourceProblem> in
+      let (saved, result) = await Task.detached(priority: .utility) {
+        () async -> (UsageReading?, Result<UsageReading, SourceProblem>) in
+        let saved = DesktopUsageReader.latest(account: account, dataDirs: dataDirs, stateFiles: stateFiles)
+        if let saved, Date().timeIntervalSince(saved.fetchedAt) < DesktopUsageHistory.freshFor {
+          return (saved, .success(saved))
+        }
+        guard let item else { return (saved, .failure(.noToken)) }
         switch CredentialReader.read(item) {
-        case .failure(let problem): return .failure(problem)
+        case .failure(let problem): return (saved, .failure(problem))
         case .success(let credential):
-          if let problem = credential.problem(forAccount: account.raw) { return .failure(problem) }
-          return await client.fetch(credential)
+          if let problem = credential.problem(forAccount: account.raw) { return (saved, .failure(problem)) }
+          return (saved, await client.fetch(credential))
         }
       }.value
-      self?.finish(account, result)
+      self?.finish(account, result, saved: saved)
     }
   }
 
-  private func finish(_ account: AccountID, _ result: Result<UsageReading, SourceProblem>) {
+  /// `saved` is Desktop's last sample, shown with its age when nothing newer is known.
+  private func finish(
+    _ account: AccountID, _ result: Result<UsageReading, SourceProblem>, saved: UsageReading?
+  ) {
     var state = usage[account] ?? UsageState()
     state.inFlight = false
+    let known = state.reading?.fetchedAt ?? .distantPast
     switch result {
-    case .success(let reading):
+    case .success(let new):
+      // Desktop's sample can be older than a figure already fetched.
+      guard new.fetchedAt > known else {
+        state.problem = nil
+        state.backoffSteps = 0
+        break
+      }
+      let reading = new.fillingResets(from: state.reading)
       if let fiveHour = reading.fiveHour {
         if let last = state.fiveHourSamples.last, fiveHour.percent < last.percent {
           state.fiveHourSamples = []
@@ -460,6 +506,7 @@ final class AppModel: ObservableObject {
       state.backoffSteps = 0
     case .failure(let problem):
       state.problem = problem
+      if let saved, saved.fetchedAt > known { state.reading = saved.fillingResets(from: state.reading) }
       if problem == .rateLimited || problem == .transient || problem == .timedOut { state.backoffSteps += 1 }
     }
     usage[account] = state

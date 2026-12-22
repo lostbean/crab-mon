@@ -31,7 +31,7 @@ It stays within a measured resource budget. If it works, multi-account users sto
 
 ### Goals (measurable; see Exams in §4)
 
-- **Usage.** For each opted-in account whose token is valid (Claude Code refreshes it while in use; it lasts 8 h, see `probe-findings.md`), the weekly figure is at most 10 min old. Otherwise the figure is shown stale with its age. It matches `/usage` read in the same minute within 1 point.
+- **Usage.** For each active opted-in account whose Desktop is saving usage, or whose Code token is valid (Claude Code refreshes it while in use in a terminal; it lasts 8 h, see `probe-findings.md`), the weekly figure is at most 21 min old: Desktop saves every 5 to 15 min. Otherwise the figure is shown stale with its age. It matches `/usage` read in the same minute within 1 point.
 - **Switching.** Each profile hotkey focuses the right Desktop instance within 1 s. This includes instances crab-mon did not launch, with the default instance running beside others. The frontmost profile is highlighted.
 - **Drift.** A profile half that changes account, signs out, or loses its Keychain item raises a warning within 10 s, naming the half and the fix. A sign-out never shows as a match.
 - **Projects.** Watched-checkout status is current within 2 s of opening the dropdown. Worktrees and branches are listed with their last change. Live sessions are attached to their worktree. Ports match `lsof` at tab open or refresh.
@@ -263,7 +263,8 @@ These are guesses:
 - Cadence: every 5 min while the account has a live session or is frontmost, every 30 min when idle (adjustable from 5 to 60 min). On dropdown open, fetch only when the last reading is older than 5 min. Backoff on 429.
 - Monotonic timers; after wake, polls are jittered 0–60 s; polling pauses while offline.
 - Stale figures are accepted and shown dimmed with their age.
-- Desktop's `plan-usage-history.json` is a dimmed weekly fallback for accounts with no live source.
+- Desktop's `plan-usage-history.json` is read first; the Code token and the endpoint are used only when its last sample is over 16 min old. The file needs no token, but Desktop writes it only for some time after its menu bar icon was opened, so an account with no current source says to click that icon. Only samples of the account's organization count, and a figure older than its own window is dropped. The 5 s tick stats the file, so new figures show at once.
+- A reading is stale once it is older than one normal poll plus 16 min. A failed poll does not make a younger reading stale.
 - Time-to-limit:
   - 5-hour window: a fit over the last 60 min;
   - weekly window: at this week's average rate.
@@ -300,8 +301,8 @@ These are guesses:
 - The app icon is a crab whose body is the menu bar's two usage rings, blue for the week and orange for the 5-hour window, with coral claws, on navy. Its source is `App/Icon/AppIcon.svg`; `scripts/render-icon.sh` renders the icon set, whose PNGs are committed so builds need no Inkscape.
 - One status item, the author's call in W8: Claude usage, then CPU and memory while that setting is on. Worktrees, branches and ports live only in the dropdown.
 - The item draws levels, not numbers:
-  - each opted-in account is a ring pair in its profile's color, the outer ring the week and the inner one the 5-hour window, each amber from 80% and red from 95%;
-  - a ring pair is gray when its reading is stale or failing, and a ring is dashed while it has no reading;
+  - each opted-in account is a ring pair in its profile's color, the outer ring the week and the inner one the 5-hour window. The rings never change hue, since amber is also a profile color; a dot in the middle turns amber when either window reaches 80% and red from 95%;
+  - a ring pair is faded when its reading is stale, a ring is dashed while it has no reading, and the inner ring is left out when the reading has no 5-hour window;
   - the frontmost profile's account is underlined, one dashed ring stands for polling off, and ⚠︎ leads while a warning is open;
   - CPU and memory are each a moving histogram of the last five minutes, CPU first and with no symbol, to keep the item narrow: ten thin columns, one per 30 s holding that half-minute's peak, newest on the right, amber from 80% and red from 95%, sampled every 5 s. A half-minute with no sample, as after sleep, is an empty column; rings stay for Claude usage alone, so the two kinds read apart at a glance.
 - The exact figures are in the item's accessibility label and in the dropdown. Everything is drawn by layers, at a fixed width per account, so updates never relayout the menu bar.

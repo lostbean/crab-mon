@@ -191,7 +191,7 @@ struct AccountCard: View {
           if let weekly = reading.weekly { UsageBar(label: "Week", window: weekly, color: color) }
           if let opus = reading.weeklyOpus { UsageBar(label: "Opus", window: opus, color: color) }
         }
-        .opacity(Format.isStale(reading, now: now) || state?.problem != nil ? 0.55 : 1)
+        .opacity(model.isStale(account, now: now) ? 0.55 : 1)
         PaceLine(reading: reading, samples: state?.fiveHourSamples ?? [], now: now)
       } else if state?.problem == nil {
         Text("Fetching usage…").foregroundStyle(.secondary).font(.caption)
@@ -545,12 +545,6 @@ struct FooterButtonStyle: ButtonStyle {
 }
 
 enum Format {
-  static let staleAfter: TimeInterval = 10 * 60
-
-  static func isStale(_ reading: UsageReading, now: Date) -> Bool {
-    now.timeIntervalSince(reading.fetchedAt) > staleAfter
-  }
-
   /// The bar keeps the account's color until 80%, then turns amber, and red from 95%.
   static func tint(_ percent: Double, base: Color) -> Color {
     percent >= 95 ? .red : percent >= 80 ? .orange : base

@@ -4,7 +4,8 @@ import CrabMonCore
 import SwiftUI
 
 /// Usage status item (brief §5, UI): a ring pair per opted-in account in its profile's color, the
-/// outer ring the week and the inner one the 5-hour window, tinted amber from 80% and red from 95%;
+/// outer ring the week and the inner one the 5-hour window, faded while stale, with a dot in the
+/// middle, amber when either reaches 80% and red from 95%;
 /// one dashed ring when no account polls; ⚠︎ while a warning is open; then, when shown, CPU and
 /// memory at its trailing end. No percentages: those are in the accessibility label and the
 /// popover. Clicking it opens the popover.
@@ -212,8 +213,12 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
     let color: NSColor
     let weekly: Double?
     let fiveHour: Double?
-    /// Stale or failing: drawn in the secondary color.
+    /// Stale: the profile's color, faded.
     let dim: Bool
+    /// The reading has no 5-hour window, as on plans without one: only the week's ring is drawn.
+    var weekOnly: Bool { weekly != nil && fiveHour == nil }
+    /// The fuller window's percentage, while the reading is current.
+    var peak: Double { dim ? 0 : max(weekly ?? 0, fiveHour ?? 0) }
     /// The frontmost profile's account, underlined (brief §5, UI).
     let front: Bool
   }
@@ -221,7 +226,9 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
   @MainActor private struct MarkLayers {
     let outer = RingLayer(radius: 7, lineWidth: 2)
     let inner = RingLayer(radius: 3.5, lineWidth: 2)
+    let dot = CALayer()
     let underline = CALayer()
+    var all: [CALayer] { [outer.layer, inner.layer, dot, underline] }
   }
 
   private var showsWarning = false
@@ -236,8 +243,9 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
     guard let shown, !shown.isEmpty else { return (parts + ["usage off"]).joined(separator: ", ") }
     for mark in shown {
       let week = mark.weekly.map { "week \(Int($0.rounded()))%" } ?? "week unknown"
-      let hours = mark.fiveHour.map { "5 hours \(Int($0.rounded()))%" } ?? "5 hours unknown"
-      parts.append("\(mark.label) \(week), \(hours)\(mark.dim ? ", stale" : "")")
+      let hours =
+        mark.weekOnly ? "" : mark.fiveHour.map { ", 5 hours \(Int($0.rounded()))%" } ?? ", 5 hours unknown"
+      parts.append("\(mark.label) \(week)\(hours)\(mark.dim ? ", stale" : "")")
     }
     return parts.joined(separator: ", ")
   }
@@ -252,7 +260,7 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
         label: model.label(account),
         color: model.profiles(on: account).first.map(model.color) ?? .secondaryLabelColor,
         weekly: reading?.weekly?.percent, fiveHour: reading?.fiveHour?.percent,
-        dim: state?.problem != nil || reading.map { Format.isStale($0, now: now) } ?? false,
+        dim: model.isStale(account, now: now),
         front: switcher.frontmostProfile.map { id in model.profiles(on: account).contains { $0.id == id } }
           ?? false)
     }
@@ -270,14 +278,12 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
     let wanted = max(shown.count, 1)
     while marks.count < wanted {
       let layers = MarkLayers()
-      for layer in [layers.outer.layer, layers.inner.layer, layers.underline] {
-        button.layer?.addSublayer(layer)
-      }
+      for layer in layers.all { button.layer?.addSublayer(layer) }
       marks.append(layers)
     }
     while marks.count > wanted {
       let layers = marks.removeLast()
-      for layer in [layers.outer.layer, layers.inner.layer, layers.underline] { layer.removeFromSuperlayer() }
+      for layer in layers.all { layer.removeFromSuperlayer() }
     }
     let bounds = button.bounds
     let flipped = button.isFlipped
@@ -304,20 +310,25 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
       layers.outer.place(center: center, flipped: flipped)
       layers.inner.place(center: center, flipped: flipped)
       var outer = NSColor.secondaryLabelColor.cgColor
-      var inner = outer
+      var dot: CGColor?
       var track = outer
       var front = outer
       button.effectiveAppearance.performAsCurrentDrawingAppearance {
-        let base = mark.map { $0.dim ? NSColor.secondaryLabelColor : $0.color } ?? .secondaryLabelColor
-        outer = (mark?.dim == false ? RingLayer.tint(mark?.weekly ?? 0, base: base) : base).cgColor
-        inner = (mark?.dim == false ? RingLayer.tint(mark?.fiveHour ?? 0, base: base) : base).cgColor
+        if let mark { outer = (mark.dim ? mark.color.withAlphaComponent(0.45) : mark.color).cgColor }
+        dot = RingLayer.warning(mark?.peak ?? 0)?.cgColor
         track = NSColor.labelColor.withAlphaComponent(0.22).cgColor
         front = NSColor.labelColor.cgColor
       }
       // No account polls: one dashed ring.
       layers.outer.set(level: mark?.weekly.map { $0 / 100 }, color: outer, track: track)
-      layers.inner.set(level: mark?.fiveHour.map { $0 / 100 }, color: inner, track: track)
-      layers.inner.layer.isHidden = mark == nil
+      layers.inner.set(level: mark?.fiveHour.map { $0 / 100 }, color: outer, track: track)
+      layers.inner.layer.isHidden = mark?.weekOnly ?? true
+      let dotSize: CGFloat = 3
+      layers.dot.isHidden = dot == nil
+      layers.dot.backgroundColor = dot
+      layers.dot.cornerRadius = dotSize / 2
+      layers.dot.frame = CGRect(
+        x: center.x - dotSize / 2, y: center.y - dotSize / 2, width: dotSize, height: dotSize)
       layers.underline.isHidden = mark?.front != true
       layers.underline.backgroundColor = front
       layers.underline.cornerRadius = 0.75
@@ -335,9 +346,10 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
     let alert = NSAlert()
     alert.messageText = "Turn on usage polling for \(model.label(account))?"
     alert.informativeText = """
-      crab-mon reads this account's Claude Code token from the Keychain and asks Anthropic's usage \
-      endpoint, the one Claude Code's /usage uses, for your limits: every 5 minutes while on, up to \
-      288 requests a day. Every profile on this account shares this switch.
+      crab-mon first reads the figures Claude Desktop saves on this Mac. When those are not current, it \
+      reads this account's Claude Code token from the Keychain and asks Anthropic's usage endpoint, \
+      the one Claude Code's /usage uses: at most every 5 minutes, up to 288 requests a day. \
+      Every profile on this account shares this switch.
 
       This endpoint is undocumented. Using a subscription token outside Claude Code may break \
       Anthropic's consumer terms, and the realistic consequence is action against the account. \

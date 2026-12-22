@@ -20,7 +20,7 @@
 
 ## What it does
 
-- **Usage for every account at a glance.** Each account is a pair of rings in the menu bar, the outer ring for the week and the inner one for the 5-hour window. They turn amber at 80% and red at 95%. The dropdown shows the exact figures, when each window resets, and when you'll hit the limit at your current pace.
+- **Usage for every account at a glance.** Each account is a pair of rings in the menu bar, the outer ring for the week and the inner one for the 5-hour window. They keep the profile's color; a dot in the middle turns amber at 80% and red at 95%, and the rings fade when the figures are old. The dropdown shows the exact figures, when each window resets, and when you'll hit the limit at your current pace.
 - **Profiles and hotkeys.** A profile pairs a Claude Code config folder with a Claude Desktop instance. Press its hotkey to start or switch to that profile's Desktop, or open a terminal already set up for its Code folder.
 - **Account drift warnings.** If a profile ends up signed in to the wrong account, crab-mon tells you within seconds.
 - **Your checkouts.** Watch a folder of git repos to see each checkout's worktrees, branches and uncommitted changes, which Claude sessions run in it, and which ports its processes listen on.
@@ -53,10 +53,10 @@ To get new versions, turn on **Check for updates daily** in Settings → General
 
 ## Usage figures, and a caveat
 
-crab-mon reads usage from the same endpoint Claude Code's `/usage` command calls. That endpoint is undocumented and can change, and using a subscription token outside Claude Code may breach Anthropic's consumer terms. So usage polling is **off for each account** until you turn it on, and turning it on says so. Everything else works without it.
+crab-mon first reads the usage figures Claude Desktop saves on your Mac. Desktop saves them only for a while after you click its menu bar icon, so click it when an account's figures go stale. When they aren't current, crab-mon reads usage from the same endpoint Claude Code's `/usage` command calls. That endpoint is undocumented and can change, and using a subscription token outside Claude Code may breach Anthropic's consumer terms. So usage polling is **off for each account** until you turn it on, and turning it on says so. Everything else works without it.
 
 When polling is on, crab-mon:
-- reads each account's token from the Keychain only to make that request, keeps it in memory, and never logs it;
+- reads each account's token from the Keychain only when Desktop's figures aren't current and only to make that request, keeps it in memory, and never logs it;
 - talks only to Anthropic's HTTPS hosts;
 - stores no emails.
 

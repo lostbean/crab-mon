@@ -50,6 +50,22 @@ public struct UsageReading: Equatable, Sendable {
     return .success(reading)
   }
 
+  /// This reading with reset times it lacks taken from `previous`, while they are still ahead of it:
+  /// Desktop's saved figures carry none.
+  public func fillingResets(from previous: UsageReading?) -> UsageReading {
+    func fill(_ window: Window?, _ old: Window?) -> Window? {
+      guard let window, window.resetsAt == nil, let resets = old?.resetsAt, resets > fetchedAt else {
+        return window
+      }
+      return Window(percent: window.percent, resetsAt: resets)
+    }
+    return UsageReading(
+      fiveHour: fill(fiveHour, previous?.fiveHour), weekly: fill(weekly, previous?.weekly),
+      weeklyOpus: fill(weeklyOpus, previous?.weeklyOpus),
+      weeklySonnet: fill(weeklySonnet, previous?.weeklySonnet), fetchedAt: fetchedAt,
+      missingFields: missingFields, unknownFields: unknownFields)
+  }
+
   private static func parseDate(_ text: String) -> Date? {
     let withFraction = ISO8601DateFormatter()
     withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

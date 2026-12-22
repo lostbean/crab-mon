@@ -7,16 +7,25 @@ public enum AccountScan {
   /// A Code state file (`.claude.json`): `oauthAccount.accountUuid`.
   public static func codeAccount(_ data: Data) -> AccountObservation {
     guard looksLikeJSONObject(data) else { return .unreadable }
-    guard let objectStart = valueStart(after: #""oauthAccount""#, in: data, within: data.indices),
-      data[objectStart] == UInt8(ascii: "{")
+    guard let object = accountObject(data),
+      let id = stringValue(of: #""accountUuid""#, in: data, within: object)
     else { return .signedOut }
-    // The account object is small; stop looking well before the rest of the file.
-    let limit = min(data.endIndex, objectStart + 8192)
-    let end = matchingBrace(data, from: objectStart, limit: limit) ?? limit
-    guard let id = stringValue(of: #""accountUuid""#, in: data, within: objectStart..<end) else {
-      return .signedOut
-    }
     return .account(AccountID(id))
+  }
+
+  /// A Code state file's `oauthAccount.organizationUuid`, when the file is on `account`.
+  public static func codeOrganization(_ data: Data, of account: AccountID) -> String? {
+    guard codeAccount(data).accountID == account, let object = accountObject(data) else { return nil }
+    return stringValue(of: #""organizationUuid""#, in: data, within: object)
+  }
+
+  private static func accountObject(_ data: Data) -> Range<Data.Index>? {
+    guard let start = valueStart(after: #""oauthAccount""#, in: data, within: data.indices),
+      data[start] == UInt8(ascii: "{")
+    else { return nil }
+    // The account object is small; stop looking well before the rest of the file.
+    let limit = min(data.endIndex, start + 8192)
+    return start..<(matchingBrace(data, from: start, limit: limit) ?? limit)
   }
 
   /// A Desktop `config.json`: top-level `lastKnownAccountUuid`.

@@ -56,6 +56,11 @@ final class RingLayer {
 
   /// The colors for a level in percent: the base color, amber from 80%, red from 95%.
   static func tint(_ percent: Double, base: NSColor) -> NSColor {
-    percent >= 95 ? .systemRed : percent >= 80 ? .systemOrange : base
+    warning(percent) ?? base
+  }
+
+  /// Amber from 80%, red from 95%, nil below.
+  static func warning(_ percent: Double) -> NSColor? {
+    percent >= 95 ? .systemRed : percent >= 80 ? .systemOrange : nil
   }
 }
