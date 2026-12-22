@@ -20,7 +20,7 @@
 
 ## What it does
 
-- **Usage for every account at a glance.** Each account is a pair of rings in the menu bar, the outer ring for the week and the inner one for the 5-hour window. They keep the profile's color; a dot in the middle turns amber at 80% and red at 95%, and the rings fade when the figures are old. The dropdown shows the exact figures, when each window resets, and when you'll hit the limit at your current pace.
+- **Usage for every account at a glance.** Each account is a pair of rings in the menu bar, the outer ring for the week and the inner one for the 5-hour window. They keep the profile's color; a dot in the middle turns amber at 80% and red at 95%, and the rings fade when the figures are old. The week's arc continues, fainter, to where your current pace will leave it: the gap is what goes unused, and red means you'll run out or finish with under 5% to spare. A warning sign joins the rings in the last 24 hours before you run out, or before a reset that would leave over a quarter of your week unused. The dropdown shows the exact figures, when each window resets, and when you'll hit the limit at your current pace.
 - **Profiles and hotkeys.** A profile pairs a Claude Code config folder with a Claude Desktop instance. Press its hotkey to start or switch to that profile's Desktop, or open a terminal already set up for its Code folder.
 - **Account drift warnings.** If a profile ends up signed in to the wrong account, crab-mon tells you within seconds.
 - **Your checkouts.** Watch a folder of git repos to see each checkout's worktrees, branches and uncommitted changes, which Claude sessions run in it, and which ports its processes listen on.

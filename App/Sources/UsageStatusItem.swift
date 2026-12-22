@@ -5,7 +5,9 @@ import SwiftUI
 
 /// Usage status item (brief §5, UI): a ring pair per opted-in account in its profile's color, the
 /// outer ring the week and the inner one the 5-hour window, faded while stale, with a dot in the
-/// middle, amber when either reaches 80% and red from 95%;
+/// middle, amber when either reaches 80% and red from 95%. The week's arc continues, fainter, to
+/// where this pace ends the week, red when that is the limit, and a warning sign follows the rings
+/// in the last 24 hours before running out or leaving much of the week unused;
 /// one dashed ring when no account polls; ⚠︎ while a warning is open; then, when shown, CPU and
 /// memory at its trailing end. No percentages: those are in the accessibility label and the
 /// popover. Clicking it opens the popover.
@@ -206,6 +208,12 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
   /// One account's ring pair, in points.
   private static let markSize: CGFloat = 16
   private static let warningSize: CGFloat = 13
+  private static let signSize: CGFloat = 11
+  /// Between an account's rings and its sign: closer than `gap`, so the sign reads as theirs.
+  private static let signGap: CGFloat = 3
+
+  /// The warning sign after an account's rings.
+  private enum Sign: Equatable { case runningOut, unused }
 
   /// One account as the item shows it.
   private struct Mark: Equatable {
@@ -219,6 +227,11 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
     var weekOnly: Bool { weekly != nil && fiveHour == nil }
     /// The fuller window's percentage, while the reading is current.
     var peak: Double { dim ? 0 : max(weekly ?? 0, fiveHour ?? 0) }
+    /// Where this pace ends the week, in whole percent so small drifts don't redraw; none while stale.
+    let weekEnd: Int?
+    /// The week's forecast is the limit, or too close to it.
+    let weekRunsOut: Bool
+    let sign: Sign?
     /// The frontmost profile's account, underlined (brief §5, UI).
     let front: Bool
   }
@@ -227,15 +240,18 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
     let outer = RingLayer(radius: 7, lineWidth: 2)
     let inner = RingLayer(radius: 3.5, lineWidth: 2)
     let dot = CALayer()
+    let sign = CALayer()
     let underline = CALayer()
-    var all: [CALayer] { [outer.layer, inner.layer, dot, underline] }
+    var all: [CALayer] { [outer.layer, inner.layer, dot, sign, underline] }
   }
 
   private var showsWarning = false
 
   private var usageWidth: CGFloat {
     let count = CGFloat(max(shown?.count ?? 1, 1))
+    let signs = CGFloat((shown ?? []).count { $0.sign != nil })
     return (showsWarning ? Self.warningSize + Self.gap : 0) + count * Self.markSize + (count - 1) * Self.gap
+      + signs * (Self.signGap + Self.signSize)
   }
 
   private var usageText: String {
@@ -245,7 +261,13 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
       let week = mark.weekly.map { "week \(Int($0.rounded()))%" } ?? "week unknown"
       let hours =
         mark.weekOnly ? "" : mark.fiveHour.map { ", 5 hours \(Int($0.rounded()))%" } ?? ", 5 hours unknown"
-      parts.append("\(mark.label) \(week)\(hours)\(mark.dim ? ", stale" : "")")
+      let pace =
+        switch mark.sign {
+        case .runningOut: ", warning: running out within a day at this pace"
+        case .unused: ", warning: much of the week unused at its reset within a day"
+        case nil: mark.weekEnd.map { ", heading for \(min($0, 100))% at the week's reset" } ?? ""
+        }
+      parts.append("\(mark.label) \(week)\(hours)\(pace)\(mark.dim ? ", stale" : "")")
     }
     return parts.joined(separator: ", ")
   }
@@ -256,11 +278,17 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
     let next = accounts.map { account -> Mark in
       let state = model.usage[account]
       let reading = state?.reading
+      let stale = model.isStale(account, now: now)
+      let outlook =
+        stale ? nil : reading.map { Pace.Outlook($0, samples: state?.fiveHourSamples ?? [], now: now) }
       return Mark(
         label: model.label(account),
         color: model.profiles(on: account).first.map(model.color) ?? .secondaryLabelColor,
         weekly: reading?.weekly?.percent, fiveHour: reading?.fiveHour?.percent,
-        dim: model.isStale(account, now: now),
+        dim: stale,
+        weekEnd: outlook?.weekEnd.map { Int($0.rounded()) },
+        weekRunsOut: outlook?.weekly.runsOut ?? false,
+        sign: outlook?.finding.flatMap { $0.soon ? ($0.runningOut ? .runningOut : .unused) : nil },
         front: switcher.frontmostProfile.map { id in model.profiles(on: account).contains { $0.id == id } }
           ?? false)
     }
@@ -292,14 +320,8 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
     var x: CGFloat = 6
     warningLayer.isHidden = !showsWarning
     if showsWarning {
-      var image: CGImage?
-      button.effectiveAppearance.performAsCurrentDrawingAppearance {
-        let configuration = NSImage.SymbolConfiguration(pointSize: Self.warningSize - 2, weight: .regular)
-          .applying(.init(paletteColors: [.systemOrange]))
-        image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Warning")?
-          .withSymbolConfiguration(configuration)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-      }
-      warningLayer.contents = image
+      warningLayer.contents = Self.symbol(
+        "exclamationmark.triangle", size: Self.warningSize, color: .systemOrange, in: button)
       warningLayer.frame = CGRect(
         x: x, y: (bounds.height - Self.warningSize) / 2, width: Self.warningSize, height: Self.warningSize)
       x += Self.warningSize + Self.gap
@@ -313,14 +335,19 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
       var dot: CGColor?
       var track = outer
       var front = outer
+      var forecast = outer
       button.effectiveAppearance.performAsCurrentDrawingAppearance {
         if let mark { outer = (mark.dim ? mark.color.withAlphaComponent(0.45) : mark.color).cgColor }
         dot = RingLayer.warning(mark?.peak ?? 0)?.cgColor
         track = NSColor.labelColor.withAlphaComponent(0.22).cgColor
         front = NSColor.labelColor.cgColor
+        forecast =
+          (mark?.weekRunsOut == true ? .systemRed : (mark?.color ?? .clear).withAlphaComponent(0.5))
+          .cgColor
       }
       // No account polls: one dashed ring.
       layers.outer.set(level: mark?.weekly.map { $0 / 100 }, color: outer, track: track)
+      layers.outer.setForecast(mark?.weekEnd.map { Double($0) / 100 }, color: forecast)
       layers.inner.set(level: mark?.fiveHour.map { $0 / 100 }, color: outer, track: track)
       layers.inner.layer.isHidden = mark?.weekOnly ?? true
       let dotSize: CGFloat = 3
@@ -334,9 +361,48 @@ final class UsageStatusItem: NSObject, NSPopoverDelegate {
       layers.underline.cornerRadius = 0.75
       layers.underline.frame = CGRect(
         x: x + 3, y: flipped ? bounds.maxY - 1.5 : 0, width: Self.markSize - 6, height: 1.5)
-      x += Self.markSize + Self.gap
+      x += Self.markSize
+      layers.sign.isHidden = mark?.sign == nil
+      if let sign = mark?.sign {
+        // Not amber, which is also a profile color and the color of the leading ⚠︎.
+        layers.sign.contents = Self.symbol(
+          "exclamationmark.triangle.fill", size: Self.signSize,
+          color: sign == .runningOut ? .systemRed : .labelColor, in: button)
+        layers.sign.contentsGravity = .resizeAspect
+        layers.sign.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
+        layers.sign.frame = CGRect(
+          x: x + Self.signGap, y: (bounds.height - Self.signSize) / 2, width: Self.signSize,
+          height: Self.signSize)
+        x += Self.signGap + Self.signSize
+      }
+      x += Self.gap
     }
     CATransaction.commit()
+  }
+
+  /// A symbol as an image for a layer of `size` points, in the button's appearance and at the
+  /// screen's scale. Tinting the plain symbol keeps a filled triangle's exclamation mark cut out,
+  /// which a palette color would fill.
+  private static func symbol(_ name: String, size: CGFloat, color: NSColor, in button: NSStatusBarButton)
+    -> CGImage?
+  {
+    let scale = NSScreen.main?.backingScaleFactor ?? 2
+    let configuration = NSImage.SymbolConfiguration(pointSize: (size - 2) * scale, weight: .regular)
+    guard
+      let plain = NSImage(systemSymbolName: name, accessibilityDescription: "Warning")?
+        .withSymbolConfiguration(configuration)
+    else { return nil }
+    var image: CGImage?
+    button.effectiveAppearance.performAsCurrentDrawingAppearance {
+      let tinted = NSImage(size: plain.size, flipped: false) { rect in
+        plain.draw(in: rect)
+        color.setFill()
+        rect.fill(using: .sourceAtop)
+        return true
+      }
+      image = tinted.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    }
+    return image
   }
 
   // MARK: Alerts

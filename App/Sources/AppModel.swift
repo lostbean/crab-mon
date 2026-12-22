@@ -654,7 +654,7 @@ final class AppModel: ObservableObject {
         return try? UsageReading.decode(Data(json.utf8), fetchedAt: now - 40).get()
       }
       usage[personal] = UsageState(reading: reading(46, 63, fiveHourIn: 2.4 * 3600, weekIn: 3.2 * 86400))
-      usage[work] = UsageState(reading: reading(12, 28, fiveHourIn: 4.1 * 3600, weekIn: 5.5 * 86400))
+      usage[work] = UsageState(reading: reading(12, 28, fiveHourIn: 4.1 * 3600, weekIn: 0.7 * 86400))
       notify()
     }
   }

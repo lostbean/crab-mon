@@ -186,13 +186,19 @@ struct AccountCard: View {
         .fixedSize()
       }
       if let reading, reading.fiveHour != nil || reading.weekly != nil {
+        let stale = model.isStale(account, now: now)
+        let outlook = Pace.Outlook(reading, samples: state?.fiveHourSamples ?? [], now: now)
         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
           if let fiveHour = reading.fiveHour { UsageBar(label: "5-hour", window: fiveHour, color: color) }
-          if let weekly = reading.weekly { UsageBar(label: "Week", window: weekly, color: color) }
+          if let weekly = reading.weekly {
+            UsageBar(
+              label: "Week", window: weekly, color: color, forecast: stale ? nil : outlook.weekEnd,
+              runsOut: outlook.weekly.runsOut)
+          }
           if let opus = reading.weeklyOpus { UsageBar(label: "Opus", window: opus, color: color) }
         }
-        .opacity(model.isStale(account, now: now) ? 0.55 : 1)
-        PaceLine(reading: reading, samples: state?.fiveHourSamples ?? [], now: now)
+        .opacity(stale ? 0.55 : 1)
+        PaceLine(reading: reading, outlook: outlook, now: now)
       } else if state?.problem == nil {
         Text("Fetching usage…").foregroundStyle(.secondary).font(.caption)
       }
@@ -218,6 +224,10 @@ struct UsageBar: View {
   let label: String
   let window: UsageReading.Window
   let color: Color
+  /// Where the current pace ends the window, in percent: the bar continues there, fainter, or red
+  /// when the window runs out.
+  var forecast: Double?
+  var runsOut = false
 
   var body: some View {
     GridRow {
@@ -225,6 +235,10 @@ struct UsageBar: View {
       GeometryReader { geometry in
         ZStack(alignment: .leading) {
           Capsule().fill(Color.primary.opacity(0.08))
+          if let forecast, forecast > window.percent {
+            Capsule().fill(runsOut ? Color.red : color.opacity(0.4))
+              .frame(width: max(4, geometry.size.width * min(forecast, 100) / 100))
+          }
           Capsule().fill(Format.tint(window.percent, base: color))
             .frame(width: max(4, geometry.size.width * min(window.percent, 100) / 100))
         }
@@ -236,24 +250,43 @@ struct UsageBar: View {
   }
 }
 
-/// One plain line: when the limit is hit at this pace, else when the week resets.
+/// One plain line: how this pace ends a window that runs out or goes largely unused, else when the
+/// week resets. It carries the menu bar's warning sign when that is less than 24 hours away.
 struct PaceLine: View {
   let reading: UsageReading
-  let samples: [Pace.Sample]
+  let outlook: Pace.Outlook
   let now: Date
 
   var body: some View {
-    let fiveHour = reading.fiveHour.map { Pace.fiveHour($0, samples: samples, now: now) } ?? .unknown
-    let weekly = reading.weekly.map { Pace.weekly($0, now: now) } ?? .unknown
-    if case .limitAt(let at) = fiveHour {
-      Text(at <= now ? "5-hour limit reached" : "5-hour limit \(Format.until(at, now: now)) at this pace")
-        .foregroundStyle(.orange).font(.caption)
-    } else if case .limitAt(let at) = weekly {
-      Text(at <= now ? "Weekly limit reached" : "Weekly limit \(Format.until(at, now: now)) at this pace")
-        .foregroundStyle(.orange).font(.caption)
-    } else if let resets = reading.weekly?.resetsAt {
-      Text("Week resets \(Format.until(resets, now: now))" + (weekly == .onPace ? " · on pace" : ""))
-        .foregroundStyle(.secondary).font(.caption)
+    let resets = reading.weekly?.resetsAt.map { Format.until($0, now: now) }
+    Group {
+      if let finding = outlook.finding {
+        HStack(spacing: 4) {
+          if finding.soon { Image(systemName: "exclamationmark.triangle.fill") }
+          Text(text(finding))
+        }
+        .foregroundStyle(finding.runningOut ? Color.red : .primary)
+      } else if let resets {
+        Text("Week resets \(resets)" + (outlook.weekly == .onPace ? " · on pace" : ""))
+          .foregroundStyle(.secondary)
+      }
+    }
+    .font(.caption)
+  }
+
+  private func text(_ finding: Pace.Outlook.Finding) -> String {
+    let week = finding.window == .week
+    let window = week ? reading.weekly : reading.fiveHour
+    let resets = window?.resetsAt.map { " · resets \(Format.until($0, now: now))" } ?? ""
+    switch finding.pace {
+    case .limitAt(let at):
+      let name = week ? "Weekly" : "5-hour"
+      return at <= now ? "\(name) limit reached" : "\(name) limit \(Format.until(at, now: now)) at this pace"
+    case .tight(let left):
+      return "Only \(Int(left.rounded()))% of the \(week ? "week" : "5 hours") to spare at this pace\(resets)"
+    case .unused(let left):
+      return "About \(Int(left.rounded()))% of the week unused at this pace\(resets)"
+    case .onPace, .unknown: return ""
     }
   }
 }

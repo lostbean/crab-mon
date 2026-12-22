@@ -268,7 +268,9 @@ These are guesses:
 - A reading is stale once it is older than one normal poll plus 16 min. A failed poll does not make a younger reading stale.
 - Time-to-limit:
   - 5-hour window: a fit over the last 60 min;
-  - weekly window: at this week's average rate.
+  - weekly window: at this week's average rate, from the second day or once 20% is used;
+  - running out: when a window would reach its limit before the reset, or reset with under 5% left;
+  - unused quota: from the third day, when that rate would leave over 25% of the week unused. The 5-hour window is never judged unused, since most of them are.
 
 ### Sessions
 
@@ -303,6 +305,8 @@ These are guesses:
 - One status item, the author's call in W8: Claude usage, then CPU and memory while that setting is on. Worktrees, branches and ports live only in the dropdown.
 - The item draws levels, not numbers:
   - each opted-in account is a ring pair in its profile's color, the outer ring the week and the inner one the 5-hour window. The rings never change hue, since amber is also a profile color; a dot in the middle turns amber when either window reaches 80% and red from 95%;
+  - the week's arc continues to where this pace ends the week, in the profile's color at half strength, or in red when the week runs out. A stale reading has no forecast;
+  - a warning sign follows a ring pair when a finding is under 24 hours away: red when a window runs out, in the text color when much of the week would go unused. It is never amber, a profile color and the leading ⚠︎'s. It widens the item, which only this and the leading ⚠︎ do for usage;
   - a ring pair is faded when its reading is stale, a ring is dashed while it has no reading, and the inner ring is left out when the reading has no 5-hour window;
   - the frontmost profile's account is underlined, one dashed ring stands for polling off, and ⚠︎ leads while a warning is open;
   - CPU and memory are each a moving histogram of the last five minutes, CPU first and with no symbol, to keep the item narrow: ten thin columns, one per 30 s holding that half-minute's peak, newest on the right, amber from 80% and red from 95%, sampled every 5 s. A half-minute with no sample, as after sleep, is an empty column; rings stay for Claude usage alone, so the two kinds read apart at a glance.
@@ -312,7 +316,7 @@ These are guesses:
 - Warning notifications post each open warning once per launch.
 - The dropdown is a popover (W3), not a native menu:
   - open warnings come first, as banners with their fix and Re-pin and Dismiss buttons;
-  - one card per account with polling on: 5-hour and weekly bars, one line saying when the limit is hit at this pace or when the week resets, the reading's age, any problem with its next step, and a Code and a Desktop chip per profile, amber when that half drifts;
+  - one card per account with polling on: 5-hour and weekly bars, the weekly bar continued to its forecast, one line saying when the limit is hit at this pace, how little or how much would be left, or when the week resets, with the menu bar's warning sign in the last 24 hours, the reading's age, any problem with its next step, and a Code and a Desktop chip per profile, amber when that half drifts;
   - an account with polling off is one dashed row with a Turn on button;
   - accounts have user names; two accounts with one name are told apart by their ID's last 4 characters.
 - Dropdown tabs: Accounts, Projects, Ports, System, Diagnostics. A tab appears once its wave is built. A problem line links to Diagnostics; while offline, a banner says figures resume when the network is back.
