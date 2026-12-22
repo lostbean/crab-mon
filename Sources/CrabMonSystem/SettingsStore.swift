@@ -36,6 +36,8 @@ public struct SettingsFile: Codable, Equatable, Sendable {
   /// Bundle ID of the app that opens profile terminals; nil uses the default app for `.command`
   /// files (brief §5, Launch and switch).
   public var terminalApp: String?
+  /// Opt-in: when a login has expired, have Claude Code renew it (brief §5, Usage).
+  public var renewLogins: Bool
 
   public init(
     profiles: [Profile] = [], accountLabels: [String: String] = [:], acknowledgedWarnings: [String] = [],
@@ -43,7 +45,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     showResourcesItem: Bool = true, watchedFolders: [WatchedFolder] = [], gitPath: String? = nil,
     activeDays: Int = Activity.defaultDays,
     notifyWarnings: Bool = false, checkForUpdates: Bool = false, notchOfferDismissed: Bool = false,
-    terminalApp: String? = nil
+    terminalApp: String? = nil, renewLogins: Bool = false
   ) {
     version = Self.currentVersion
     self.profiles = profiles
@@ -59,6 +61,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     self.checkForUpdates = checkForUpdates
     self.notchOfferDismissed = notchOfferDismissed
     self.terminalApp = terminalApp
+    self.renewLogins = renewLogins
   }
 
   public init(from decoder: Decoder) throws {
@@ -78,6 +81,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? false
     notchOfferDismissed = try c.decodeIfPresent(Bool.self, forKey: .notchOfferDismissed) ?? false
     terminalApp = try c.decodeIfPresent(String.self, forKey: .terminalApp)
+    renewLogins = try c.decodeIfPresent(Bool.self, forKey: .renewLogins) ?? false
   }
 
   public enum DecodeIssue: Error, Equatable, Sendable {

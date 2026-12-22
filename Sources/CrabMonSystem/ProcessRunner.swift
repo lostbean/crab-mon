@@ -38,10 +38,12 @@ public enum ProcessRunner {
   /// Children spawned and not yet reaped, for Diagnostics; empty between runs (zero leaked children).
   public static var liveChildren: [pid_t] { liveLock.withLock { live.sorted() } }
 
-  /// `environment` replaces the child's whole environment; the default is a bare PATH.
+  /// `environment` replaces the child's whole environment; the default is a bare PATH. `directory`
+  /// is where the child starts; nil keeps crab-mon's.
   public static func run(
     _ executable: String, _ arguments: [String], timeout: TimeInterval,
-    environment: [String: String] = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"], cancel: CancelToken? = nil
+    environment: [String: String] = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"], directory: String? = nil,
+    cancel: CancelToken? = nil
   ) -> Result {
     if cancel?.isCancelled == true {
       return Result(outcome: .cancelled, stdout: Data(), stderr: Data(), elapsed: 0)
@@ -56,6 +58,7 @@ public enum ProcessRunner {
     var actions: posix_spawn_file_actions_t?
     posix_spawn_file_actions_init(&actions)
     defer { posix_spawn_file_actions_destroy(&actions) }
+    if let directory { posix_spawn_file_actions_addchdir_np(&actions, directory) }
     posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
     posix_spawn_file_actions_adddup2(&actions, outPipe[1], 1)
     posix_spawn_file_actions_adddup2(&actions, errPipe[1], 2)

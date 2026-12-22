@@ -333,11 +333,17 @@ struct GeneralSettingsView: View {
             value: Binding(get: { model.idlePollMinutes }, set: { model.idlePollMinutes = $0 }),
             in: PollCadence.idleRange, step: 5)
         }
+        Toggle(
+          "Renew expired logins",
+          isOn: Binding(get: { model.renewLogins }, set: { model.renewLogins = $0 }))
       } header: {
         Text("Usage")
       } footer: {
-        Text("Accounts with a live session or in front are fetched every 5 min.")
-          .font(.caption).foregroundStyle(.secondary)
+        Text(
+          "Accounts with a live session or in front are fetched every 5 min. Renewing runs Claude Code's "
+            + "own /usage command when a login has expired, about every 8 hours; it uses no tokens."
+        )
+        .font(.caption).foregroundStyle(.secondary)
       }
       Section("Menu bar") {
         Toggle(

@@ -163,6 +163,7 @@ import Testing
     }
     #expect(file.version == 4)
     #expect(!file.notifyWarnings && !file.checkForUpdates && !file.notchOfferDismissed)
+    #expect(!file.renewLogins)
   }
 
   @Test func droppedItemSwitchesAreReadPastAndNotWrittenBack() throws {

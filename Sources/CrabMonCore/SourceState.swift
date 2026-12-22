@@ -47,7 +47,7 @@ public enum SourceProblem: String, CaseIterable, Equatable, Sendable, Error {
     case .transient: "Retrying with backoff."
     case .rateLimited: "Backing off; the next poll waits longer."
     case .tokenExpired:
-      "Click Claude Desktop's icon in the menu bar for this account; Desktop then saves its usage for crab-mon to read. No icon? Turn on the menu bar setting in that Desktop's Settings. Using Claude Code in a terminal with this account also works."
+      "Click Claude Desktop's icon in the menu bar for this account; Desktop then saves its usage for crab-mon to read. No icon? Turn on the menu bar setting in that Desktop's Settings. Or turn on Renew expired logins in crab-mon's Settings, or use Claude Code in a terminal with this account; if that doesn't help, sign in again there with claude /login."
     case .noToken:
       "Click Claude Desktop's icon in the menu bar for this account (if there is none, turn on the menu bar setting in that Desktop's Settings), or sign in to Claude Code with it (claude /login) in this profile's config dir."
     case .loginOnOtherAccount:

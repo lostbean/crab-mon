@@ -20,6 +20,8 @@ final class AppModel: ObservableObject {
     /// 5-hour readings of the last hour, for the pace fit; cleared when the window resets.
     var fiveHourSamples: [Pace.Sample] = []
     var inFlight = false
+    /// The last time Claude Code was asked to renew this login; tried at most once an hour.
+    var renewalTried: Date?
   }
 
   private let store = SettingsStore()
@@ -154,6 +156,22 @@ final class AppModel: ObservableObject {
     set {
       file.notifyWarnings = newValue
       save()
+      notify()
+    }
+  }
+
+  /// Has Claude Code renew an expired login; turning it on tries at once.
+  var renewLogins: Bool {
+    get { file.renewLogins }
+    set {
+      file.renewLogins = newValue
+      save()
+      if newValue {
+        for account in pollingAccounts {
+          usage[account]?.renewalTried = nil
+          schedule(account, after: 0)
+        }
+      }
       notify()
     }
   }
@@ -454,26 +472,40 @@ final class AppModel: ObservableObject {
     }
     usage[account, default: UsageState()].inFlight = true
     let client = client
-    let item = codeHalf(for: account)?.keychainItem
+    let code = codeHalf(for: account)
+    let mayRenew =
+      file.renewLogins && usage[account]?.renewalTried.map { Date().timeIntervalSince($0) > 3600 } ?? true
     let home = NSHomeDirectory()
     let dataDirs = profiles.filter { statuses[$0.id]?.desktopAccount == account }
       .compactMap { $0.desktop?.dataDir }
     let stateFiles = profiles.compactMap { $0.code?.stateFile(home: home) }
     Task { [weak self] in
-      let (saved, result) = await Task.detached(priority: .utility) {
-        () async -> (UsageReading?, Result<UsageReading, SourceProblem>) in
+      let (saved, result, renewed) = await Task.detached(priority: .utility) {
+        () async -> (UsageReading?, Result<UsageReading, SourceProblem>, Bool) in
         let saved = DesktopUsageReader.latest(account: account, dataDirs: dataDirs, stateFiles: stateFiles)
         if let saved, Date().timeIntervalSince(saved.fetchedAt) < DesktopUsageHistory.freshFor {
-          return (saved, .success(saved))
+          return (saved, .success(saved), false)
         }
-        guard let item else { return (saved, .failure(.noToken)) }
-        switch CredentialReader.read(item) {
-        case .failure(let problem): return (saved, .failure(problem))
-        case .success(let credential):
-          if let problem = credential.problem(forAccount: account.raw) { return (saved, .failure(problem)) }
-          return (saved, await client.fetch(credential))
+        guard let code else { return (saved, .failure(.noToken), false) }
+        /// The token, if it is this account's.
+        func read() -> Result<OAuthCredential, SourceProblem> {
+          CredentialReader.read(code.keychainItem).flatMap { credential in
+            credential.problem(forAccount: account.raw).map { .failure($0) } ?? .success(credential)
+          }
+        }
+        var credential = read()
+        var renewed = false
+        if mayRenew, case .success(let old) = credential, !old.isValid(at: Date()) {
+          LoginRenewer.renew(code)
+          renewed = true
+          credential = read()
+        }
+        switch credential {
+        case .failure(let problem): return (saved, .failure(problem), renewed)
+        case .success(let credential): return (saved, await client.fetch(credential), renewed)
         }
       }.value
+      if renewed { self?.usage[account]?.renewalTried = Date() }
       self?.finish(account, result, saved: saved)
     }
   }

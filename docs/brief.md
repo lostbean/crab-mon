@@ -57,7 +57,7 @@ It stays within a measured resource budget. If it works, multi-account users sto
 - No disk sizes.
 - No GPU or power readings.
 - No migration of existing dirs.
-- No token refresh, by any route.
+- No token refresh by crab-mon itself. Claude Code may be asked to renew its own login, when the user turns that on.
 - No Keychain ACL changes.
 - No user-overridable adapter file.
 - No Mac App Store build.
@@ -264,6 +264,7 @@ These are guesses:
 - Monotonic timers; after wake, polls are jittered 0–60 s; polling pauses while offline.
 - Stale figures are accepted and shown dimmed with their age.
 - Desktop's `plan-usage-history.json` is read first; the Code token and the endpoint are used only when its last sample is over 16 min old. The file needs no token, but Desktop writes it only for some time after its menu bar icon was opened, so an account with no current source says to click that icon. Only samples of the account's organization count, and a figure older than its own window is dropped. The 5 s tick stats the file, so new figures show at once.
+- Opt-in, off by default: when a Code login has expired, crab-mon runs `claude -p /usage` in its own folder, with no session saved and no plugin, hook or MCP server. Claude Code renews and stores its own token; the command calls no model. It runs at most once an hour per account, in practice once per 8 h token.
 - A reading is stale once it is older than one normal poll plus 16 min. A failed poll does not make a younger reading stale.
 - Time-to-limit:
   - 5-hour window: a fit over the last 60 min;
@@ -349,7 +350,7 @@ The report is redacted: the home folder shows as `~`, account IDs as short hashe
 
 ## 6. Rejected alternatives, each with its reason
 
-- **Refreshing tokens, by crab-mon or through Claude Code:** it can sign Claude Code out, and it writes the user's credentials.
+- **Refreshing tokens in crab-mon:** it can sign Claude Code out, and it writes the user's credentials. Renewal through Claude Code was rejected too, and later accepted as an opt-in: the author uses only Desktop, with its menu bar icon off, which leaves no other source.
 - **A Keychain ACL grant ("Always Allow" for crab-mon):** Claude Code's rewrites drop it, and it is a write outside crab-mon's folder.
 - **Local JSONL logs as the usage source:** they miss Desktop and web usage, and they can be many GB.
 - **The statusline `rate_limits` hook (contested):** figures arrive only while a session renders, and it writes each Code dir's `settings.json`.
