@@ -17,6 +17,12 @@ public enum PollCadence {
     return min(base * factor, max(maxBackoff, base))
   }
 
+  /// When a reading counts as stale: one normal poll plus the age a Desktop sample may already have
+  /// when it is read, so an account polling normally never looks stale between polls.
+  public static func staleAfter(isActive: Bool, idleMinutes: Int) -> TimeInterval {
+    interval(isActive: isActive, idleMinutes: idleMinutes, backoffSteps: 0) + DesktopUsageHistory.freshFor
+  }
+
   /// After wake or when the network returns, polls spread over 0–60 s so accounts don't fire at once.
   public static func jitter(_ unit: Double) -> TimeInterval { min(max(unit, 0), 1) * 60 }
 }

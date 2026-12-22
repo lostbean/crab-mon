@@ -15,6 +15,8 @@ public final class AccountWatcher: @unchecked Sendable {
     public var codeAccount: AccountID?
     public var desktopAccount: AccountID?
     public var loginKind: LoginKind
+    /// When Desktop last saved its usage figures, so new ones are read at once.
+    public var desktopUsageSaved: Date?
 
     public init(
       profileID: UUID, code: HalfStatus? = nil, desktop: HalfStatus? = nil, codeAccount: AccountID? = nil,
@@ -101,6 +103,9 @@ public final class AccountWatcher: @unchecked Sendable {
       if let desktop = profile.desktop {
         let account = observations[desktop.configFile] ?? .missing
         status.desktopAccount = account.accountID
+        status.desktopUsageSaved = Self.stamp(DesktopUsageReader.file(in: desktop.dataDir)).map {
+          Date(timeIntervalSince1970: Double($0.mtime.tv_sec) + Double($0.mtime.tv_nsec) / 1e9)
+        }
         status.desktop = AccountCheck.status(
           expected: profile.expectedAccount, observation: HalfObservation(account: account))
       }
