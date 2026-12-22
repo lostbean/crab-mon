@@ -53,7 +53,7 @@ To get new versions, turn on **Check for updates daily** in Settings → General
 
 ## Usage figures, and a caveat
 
-crab-mon first reads the usage figures Claude Desktop saves on your Mac. Desktop saves them only for a while after you click its menu bar icon, so click it when an account's figures go stale. When they aren't current, crab-mon reads usage from the same endpoint Claude Code's `/usage` command calls. That endpoint is undocumented and can change, and using a subscription token outside Claude Code may breach Anthropic's consumer terms. So usage polling is **off for each account** until you turn it on, and turning it on says so. Everything else works without it.
+crab-mon first reads the usage figures Claude Desktop saves on your Mac. Desktop saves them only for a while after you click its menu bar icon, so click it when an account's figures go stale. If there is no icon, turn on the menu bar setting in Claude Desktop's Settings: with it off, Desktop saves nothing. When they aren't current, crab-mon reads usage from the same endpoint Claude Code's `/usage` command calls. That endpoint is undocumented and can change, and using a subscription token outside Claude Code may breach Anthropic's consumer terms. So usage polling is **off for each account** until you turn it on, and turning it on says so. Everything else works without it.
 
 When polling is on, crab-mon:
 - reads each account's token from the Keychain only when Desktop's figures aren't current and only to make that request, keeps it in memory, and never logs it;
