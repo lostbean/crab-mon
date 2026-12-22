@@ -28,6 +28,10 @@ final class AppModel: ObservableObject {
   private let watcher = AccountWatcher()
   private let watchQueue = DispatchQueue(label: "crab-mon.account-watch", qos: .utility)
   private let client = UsageClient()
+  private let rateLimits = RateLimitStore()
+  /// Waits after a 429, by account ID. Kept apart from `usage`, which is dropped when polling is
+  /// turned off, so turning it on again doesn't ask early.
+  private var holds: [String: RateLimitHold] = [:]
   private var tick: Timer?
   private var sessionTick: Timer?
   private let sessionQueue = DispatchQueue(label: "crab-mon.sessions", qos: .utility)
@@ -93,6 +97,7 @@ final class AppModel: ObservableObject {
     ) { [weak self] _ in
       MainActor.assumeIsolated { self?.rescheduleAllWithJitter() }
     }
+    holds = rateLimits.read()
     for account in pollingAccounts { schedule(account, after: 0) }
   }
 
@@ -454,7 +459,8 @@ final class AppModel: ObservableObject {
 
   func refreshAllIfOld() { for account in pollingAccounts { refreshIfOld(account) } }
 
-  func refreshAll() { for account in pollingAccounts { poll(account) } }
+  /// The Refresh button: asks even during a rate-limit wait.
+  func refreshAll() { for account in pollingAccounts { poll(account, evenIfHeld: true) } }
 
   func refreshIfOld(_ account: AccountID) {
     let age = usage[account]?.reading.map { Date().timeIntervalSince($0.fetchedAt) } ?? .infinity
@@ -462,8 +468,9 @@ final class AppModel: ObservableObject {
   }
 
   /// Desktop's own saved figures first; the Code token and the endpoint only when those are not
-  /// current, since the token expires 8 h after Claude Code was last used in a terminal.
-  func poll(_ account: AccountID) {
+  /// current, since the token expires 8 h after Claude Code was last used in a terminal. During a
+  /// rate-limit wait only Desktop's figures are read, unless the user clicked Refresh.
+  func poll(_ account: AccountID, evenIfHeld: Bool = false) {
     guard isPolling(account), usage[account]?.inFlight != true else { return }
     guard !offline else {
       usage[account, default: UsageState()].problem = .offline
@@ -471,6 +478,7 @@ final class AppModel: ObservableObject {
       return
     }
     usage[account, default: UsageState()].inFlight = true
+    let held = !evenIfHeld && (holds[account.raw]?.remaining(at: Date()) ?? 0) > 0
     let client = client
     let code = codeHalf(for: account)
     let mayRenew =
@@ -486,6 +494,7 @@ final class AppModel: ObservableObject {
         if let saved, Date().timeIntervalSince(saved.fetchedAt) < DesktopUsageHistory.freshFor {
           return (saved, .success(saved), false)
         }
+        guard !held else { return (saved, .failure(.rateLimited), false) }
         guard let code else { return (saved, .failure(.noToken), false) }
         /// The token, if it is this account's.
         func read() -> Result<OAuthCredential, SourceProblem> {
@@ -506,19 +515,24 @@ final class AppModel: ObservableObject {
         }
       }.value
       if renewed { self?.usage[account]?.renewalTried = Date() }
-      self?.finish(account, result, saved: saved)
+      self?.finish(account, result, saved: saved, held: held)
     }
   }
 
-  /// `saved` is Desktop's last sample, shown with its age when nothing newer is known.
+  /// `saved` is Desktop's last sample, shown with its age when nothing newer is known. `held` means
+  /// the endpoint wasn't asked, so a rate-limited result is the earlier 429, not a new one.
   private func finish(
-    _ account: AccountID, _ result: Result<UsageReading, SourceProblem>, saved: UsageReading?
+    _ account: AccountID, _ result: Result<UsageReading, SourceProblem>, saved: UsageReading?, held: Bool
   ) {
     var state = usage[account] ?? UsageState()
     state.inFlight = false
     let known = state.reading?.fetchedAt ?? .distantPast
     switch result {
     case .success(let new):
+      // The endpoint answered, as after a click on Refresh, so its wait is over.
+      if new.fetchedAt != saved?.fetchedAt, holds.removeValue(forKey: account.raw) != nil {
+        rateLimits.write(holds)
+      }
       // Desktop's sample can be older than a figure already fetched.
       guard new.fetchedAt > known else {
         state.problem = nil
@@ -539,12 +553,25 @@ final class AppModel: ObservableObject {
     case .failure(let problem):
       state.problem = problem
       if let saved, saved.fetchedAt > known { state.reading = saved.fillingResets(from: state.reading) }
-      if problem == .rateLimited || problem == .transient || problem == .timedOut { state.backoffSteps += 1 }
+      if held {
+        state.backoffSteps = holds[account.raw]?.steps ?? state.backoffSteps
+      } else if problem == .rateLimited || problem == .transient || problem == .timedOut {
+        state.backoffSteps += 1
+      }
     }
     usage[account] = state
     record("usage " + label(account), state.problem?.label ?? "ok")
     notify()
-    schedule(account, after: interval(account))
+    var wait = interval(account)
+    if case .failure(.rateLimited) = result {
+      if held {
+        wait = holds[account.raw]?.remaining(at: Date()) ?? 0
+      } else {
+        holds[account.raw] = RateLimitHold(until: Date() + wait, steps: state.backoffSteps)
+        rateLimits.write(holds)
+      }
+    }
+    schedule(account, after: wait)
   }
 
   private func interval(_ account: AccountID) -> TimeInterval {

@@ -260,7 +260,7 @@ These are guesses:
 
 - crab-mon has its own client. CodexBar's source is used only as a reference.
 - The polling switch is per account and shared across that account's profiles.
-- Cadence: every 5 min while the account has a live session or is frontmost, every 30 min when idle (adjustable from 5 to 60 min). On dropdown open, fetch only when the last reading is older than 5 min. Backoff on 429.
+- Cadence: every 5 min while the account has a live session or is frontmost, every 30 min when idle (adjustable from 5 to 60 min). On dropdown open, fetch only when the last reading is older than 5 min. Backoff on 429: until the wait is over, opening the dropdown, waking, or restarting reads only Desktop's figures, and only a click on Refresh asks the endpoint. `rate-limits.json` keeps the waits across restarts.
 - Monotonic timers; after wake, polls are jittered 0–60 s; polling pauses while offline.
 - Stale figures are accepted and shown dimmed with their age.
 - Desktop's `plan-usage-history.json` is read first; the Code token and the endpoint are used only when its last sample is over 16 min old. The file needs no token, but Desktop writes it only for some time after its menu bar icon was opened, so an account with no current source says to click that icon. Only samples of the account's organization count, and a figure older than its own window is dropped. The 5 s tick stats the file, so new figures show at once.

@@ -174,7 +174,7 @@ struct AccountCard: View {
           Text(Format.ago(reading.fetchedAt, now: now)).foregroundStyle(.secondary).font(.caption)
         }
         Menu {
-          Button("Refresh now") { model.poll(account) }
+          Button("Refresh now") { model.poll(account, evenIfHeld: true) }
           Button("Edit profile…", action: actions.editProfiles)
           Divider()
           Button("Turn off usage polling") { model.setPolling(account, on: false) }
