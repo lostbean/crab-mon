@@ -213,8 +213,10 @@ final class SafeModeItem: NSObject {
     journal.reset()
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.createsNewApplicationInstance = true
-    NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, _ in
-      DispatchQueue.main.async { NSApp.terminate(nil) }
+    NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) {
+      @Sendable _, _ in
+      // NSWorkspace calls back on a background queue, so this must not inherit the main actor.
+      Task { @MainActor in NSApp.terminate(nil) }
     }
   }
 }

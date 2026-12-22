@@ -14,7 +14,7 @@ final class WarningNotifier {
     let center = UNUserNotificationCenter.current()
     if !asked {
       asked = true
-      center.requestAuthorization(options: [.alert]) { _, _ in }
+      center.requestAuthorization(options: [.alert]) { @Sendable _, _ in }
     }
     for warning in model.openWarnings where !posted.contains(warning.key) {
       posted.insert(warning.key)

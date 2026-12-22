@@ -139,7 +139,10 @@ final class Switcher: ObservableObject {
     // while another instance runs.
     configuration.createsNewApplicationInstance = true
     if !desktop.isDefault { configuration.arguments = [DesktopInstances.dataDirFlag + "=" + desktop.dataDir] }
-    NSWorkspace.shared.openApplication(at: app.url, configuration: configuration) { _, error in
+    // NSWorkspace calls back on a background queue: without @Sendable the closure would inherit the
+    // main actor, and Swift stops the app when it runs. The same holds in openTerminal.
+    NSWorkspace.shared.openApplication(at: app.url, configuration: configuration) {
+      @Sendable [weak self] _, error in
       guard let error else { return }
       let message = error.localizedDescription
       Task { @MainActor [weak self] in self?.problem = "Claude Desktop didn't start: \(message)" }
@@ -169,7 +172,7 @@ final class Switcher: ObservableObject {
         return
       }
       NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) {
-        _, error in
+        @Sendable [weak self] _, error in
         guard let error else { return }
         let message = error.localizedDescription
         Task { @MainActor [weak self] in self?.problem = "The terminal didn't open: \(message)" }
