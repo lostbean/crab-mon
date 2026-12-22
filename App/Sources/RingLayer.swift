@@ -1,7 +1,7 @@
 import AppKit
 
 /// A level drawn as a ring in the menu bar (brief §5, UI): a faint full circle and, over it, an arc
-/// from 12 o'clock clockwise, as long as the level. The menu bar shows no percentages; the exact
+/// from 12 o'clock clockwise, as long as the level, which a forecast can continue. The menu bar shows no percentages; the exact
 /// figures are in the accessibility label and the popover.
 ///
 /// Shape layers redraw only the arc's `strokeEnd` and colors, which keeps an update near 1 ms.
@@ -9,13 +9,14 @@ import AppKit
 final class RingLayer {
   let layer = CALayer()
   private let track = CAShapeLayer()
+  private let forecast = CAShapeLayer()
   private let arc = CAShapeLayer()
 
   /// - Parameters:
   ///   - radius: to the middle of the stroke.
   ///   - lineWidth: the stroke's width.
   init(radius: CGFloat, lineWidth: CGFloat) {
-    for shape in [track, arc] {
+    for shape in [track, forecast, arc] {
       shape.fillColor = nil
       shape.lineWidth = lineWidth
       shape.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
@@ -40,7 +41,7 @@ final class RingLayer {
     } else {
       path.addArc(center: middle, radius: radius, startAngle: .pi / 2, endAngle: -1.5 * .pi, clockwise: true)
     }
-    for shape in [track, arc] {
+    for shape in [track, forecast, arc] {
       shape.frame = layer.bounds
       shape.path = path
     }
@@ -52,6 +53,15 @@ final class RingLayer {
     arc.strokeColor = color
     arc.strokeEnd = CGFloat(min(max(level ?? 0, 0), 1))
     track.lineDashPattern = level == nil ? [1.5, 1.5] : nil
+  }
+
+  /// Continues the arc to where the level is heading, 0–1; nil shows no forecast. Call after `set`.
+  func setForecast(_ end: Double?, color: CGColor) {
+    let end = CGFloat(min(max(end ?? 0, 0), 1))
+    forecast.isHidden = end <= arc.strokeEnd
+    forecast.strokeColor = color
+    forecast.strokeStart = arc.strokeEnd
+    forecast.strokeEnd = end
   }
 
   /// The colors for a level in percent: the base color, amber from 80%, red from 95%.
