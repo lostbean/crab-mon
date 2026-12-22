@@ -36,7 +36,7 @@ import Testing
     let reading = DesktopUsageHistory.latest(sixHours, organization: "a", now: now)
     #expect(reading?.fiveHour == nil)
     #expect(reading?.weekly?.percent == 10)
-    let eightDays = file([(8 * 1440, "a", #"{"fh":50,"sd":10}"#)])
+    let eightDays = file([(11_520, "a", #"{"fh":50,"sd":10}"#)])
     #expect(DesktopUsageHistory.latest(eightDays, organization: "a", now: now) == nil)
   }
 
